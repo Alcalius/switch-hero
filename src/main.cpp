@@ -5246,14 +5246,13 @@ int main(int argc, char **argv) {
                     text(92, 640, message, marker(22, messageInk(), -1));
                 hints({{glyphAccept, tr("SELECT")}, {glyphBack, tr(playMenu ? "BACK" : "QUIT")}});
                 if (!playMenu && !multiMenu) {
-                    // The author's signature, scrawled in the corner of the mixtape,
-                    // and the credit for this look under it.
-                    auto sign = marker(32, ink::paper, -4);
-                    sign.align = Align::Right, sign.glow = alpha(ink::blood, .7f), sign.glowSpread = 1.2f;
-                    text(1190, 560, "Rafael Bonaldi", sign);
-                    auto design = marker(21, yellow, -4);
+                    // This edition's credit in marker, and who made the game under it.
+                    auto design = marker(26, yellow, -4);
                     design.align = Align::Right;
-                    text(1186, 604, "Mixtape Edition by Alcalius", design);
+                    text(1190, 540, "Mixtape Edition by Alcalius", design);
+                    auto made = body(14, ink::dim);
+                    made.align = Align::Right;
+                    text(1190, 618, "Switch Hero by R-drg  \xC2\xB7  career & stage by RBonaldi", made);
                 }
                 auto version = body(15, ink::faint);
                 version.align = Align::Right;
@@ -8308,7 +8307,7 @@ int main(int argc, char **argv) {
                     topRow = playRow = std::clamp(mainRow, 0, 4), playMenu = std::getenv("SWITCH_HERO_PLAY") != nullptr;
                     if (const char *mm = std::getenv("SWITCH_HERO_MULTIMENU"))
                         playMenu = multiMenu = true, multiRow = std::clamp(std::atoi(mm), 0, 2);
-                else if (frames == 0 && (screen == Screen::Main || screen == Screen::Language) && o != "library" && o != "slots" && o != "play" && o != "welcome" && o != "calibrate" && o != "download" &&
+                else if (frames == 0 && (screen == Screen::Main || screen == Screen::Language) && o != "library" && o != "slots" && o != "play" && o != "welcome" && o != "menu" && o != "calibrate" && o != "download" &&
                          o != "options" && o != "select" && o != "sections" && o != "lobby" && o != "pause" && o != "results") {
                     if (o == "setup" || o == "character") {
                         careerSetup = std::getenv("SWITCH_HERO_ROW") ? std::atoi(std::getenv("SWITCH_HERO_ROW")) : 2, careerBand = career::bandName(careerSeed);
