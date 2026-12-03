@@ -105,8 +105,9 @@ double chartWeight(const Track &track);
 // enough). Songs without a chart at that
 // difficulty are left out while there are enough others (they would be played
 // on a harder one). Songs whose chart cannot be read fall back to song.ini.
+// `exact`, when given, receives how many songs have a guitar chart at that difficulty.
 std::vector<Tier> buildSetlists(const std::vector<std::pair<fs::path, std::pair<std::string, std::string>>> &songs,
-                                int difficulty);
+                                int difficulty, size_t *exact = nullptr);
 // A guitar difficulty from a folder's song.ini, or -1.
 int ratingOf(const fs::path &folder);
 // Gives the venues that host a duel (the club, the festival, the stadium and
