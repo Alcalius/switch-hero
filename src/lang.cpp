@@ -24,6 +24,10 @@ const std::tuple<const char *, const char *, const char *> translationTable[] = 
     {"OPTIONS", "OPÇÕES", "OPCIONES"},
     {"QUIT", "SAIR", "SALIR"},
     // Mixtape menus
+    {"+ {} in the shop", "+ {} na loja", "+ {} en la tienda"},
+    {"{} / {} unlocked", "{} / {} liberados", "{} / {} desbloqueados"},
+    {"Earn more highways in a career: Shop > Stage > Highway, with cash and stars.", "Ganhe mais pistas na carreira: Loja > Palco > Pista, com dinheiro e estrelas.", "Gana más pistas en la carrera: Tienda > Escenario > Pista, con dinero y estrellas."},
+    {"Earn more note colors in a career: Shop > Stage > Notes, with cash and stars.", "Ganhe mais cores de notas na carreira: Loja > Palco > Notas, com dinheiro e estrelas.", "Gana más colores de notas en la carrera: Tienda > Escenario > Notas, con dinero y estrellas."},
     {"BAND BOOK", "DIÁRIO DA BANDA", "BITÁCORA"},
     {"STATS", "ESTATÍSTICAS", "ESTADÍSTICAS"},
     {"AWARDS", "PRÊMIOS", "LOGROS"},

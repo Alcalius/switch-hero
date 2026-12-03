@@ -4417,6 +4417,10 @@ int main(int argc, char **argv) {
                                     const int prize = career::Career::duelPrize(duelRival);
                                     career.cash += prize;
                                     careerCash = tr("+${} prize", grouped(prize));
+                                    // A prize from the shop that only this rival gives away.
+                                    for (const auto &item : career::shop())
+                                        if (item.rival == duelRival)
+                                            careerCash += "   " + std::string(tr("+ {} in the shop", tr(item.name)));
                                 }
                                 if (won && duelRival == duel::finalBoss)
                                     careerNews = tr("{} sent {} back downstairs. Legends forever!", career.band, rv.name);
@@ -6041,7 +6045,13 @@ int main(int argc, char **argv) {
                         const auto &r = rows[size_t(i)];
                         const bool on = i == settingRow;
                         const bool waiting = r.id == Opt::Fret && remapping == r.fret;
-                        optionRow(192 + i * spacing, on, r.label, waiting ? tr("PRESS A BUTTON...") : r.value, r.note,
+                        // Highways and note colours: how many are earned so far.
+                        std::string note = r.note;
+                        if (r.id == Opt::Highway)
+                            note = tr("{} / {} unlocked", int(openBoards.size()), int(highwayThemes.size()));
+                        else if (r.id == Opt::Palette)
+                            note = tr("{} / {} unlocked", int(openNotes.size()), int(look::palettes().size()));
+                        optionRow(192 + i * spacing, on, r.label, waiting ? tr("PRESS A BUTTON...") : r.value, note,
                                   r.adjust, waiting ? "" : r.glyph, customizing ? 700 : 1200);
                     }
                     if (customizing && !diagnostics) {
@@ -6087,6 +6097,12 @@ int main(int argc, char **argv) {
                         }
                     }
                     help = rows[size_t(std::clamp(settingRow, 0, int(rows.size()) - 1))].help;
+                    {
+                        const auto id = rows[size_t(std::clamp(settingRow, 0, int(rows.size()) - 1))].id;
+                        if (id == Opt::Highway || id == Opt::Palette)
+                            help = tr(id == Opt::Highway ? "Earn more highways in a career: Shop > Stage > Highway, with cash and stars."
+                                                         : "Earn more note colors in a career: Shop > Stage > Notes, with cash and stars.");
+                    }
                 }
                 if (remapping == Controls::Star)
                     help = tr("Press the button for star power. Plus cancels.");
