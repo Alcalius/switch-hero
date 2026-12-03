@@ -1,68 +1,34 @@
-SWITCH HERO - INSTALL
-=====================
+SWITCH HERO 0.4.1 - MIXTAPE EDITION
+===================================
 
 You need a Switch that runs homebrew (Atmosphere + the Homebrew Menu).
 
+1. Copy the "switch" folder to the root of your SD card, merging it with
+   the "switch" folder already there:
 
-1. COPY TO THE SD CARD
-----------------------
+       SD card
+       └── switch
+           └── switch-hero
+               ├── switch-hero.nro
+               └── songs
+                   └── First-Light      (demo song)
 
-Unzip the release and copy the "switch" folder to the root of your SD
-card, merging it with the "switch" folder already there. When you're done
-it should look like this:
+2. Open the Homebrew Menu (hold R while starting any game for full memory)
+   and start Switch Hero.
 
-    SD card
-    └── switch
-        └── switch-hero
-            ├── switch-hero.nro
-            └── songs
-                └── First-Light      (demo song)
+3. Add songs: Clone Hero song folders go in sd:/switch/switch-hero/songs,
+   or download charts in-game from Download Songs. Career needs 24 songs
+   charted at the difficulty you pick.
 
+Your careers, scores and settings are created on your own SD card the first
+time you play (career-1.cfg, scores.cfg, settings.cfg ...). They are not
+part of this download, and updating only means replacing switch-hero.nro.
 
-2. LAUNCH
----------
-
-Open the Homebrew Menu and start Switch Hero.
-
-For full memory, open the Homebrew Menu by holding R while starting any
-game, rather than from the Album. This is recommended for big songs and
-needed if the download keyboard won't open.
-
-
-3. ADD SONGS
-------------
-
-Either:
-
-  - Choose DOWNLOAD SONGS on the title menu (or press + on the song
-    list) to get charts from Chorus Encore (enchor.us). The console must
-    be online. Y searches, A adds a chart to the download queue, X
-    cancels the queue, B goes back (the queue keeps downloading).
-
-  - Or copy extracted Clone Hero song folders into
-    sd:/switch/switch-hero/songs/
-    Each folder needs notes.chart or notes.mid plus its audio
-    (.opus, .ogg, .mp3 or .wav) and usually a song.ini.
-
-
-4. FIRST TIME SETUP
--------------------
-
-The first start asks for a language (English, Português or Español).
-
-Open OPTIONS on the title menu (or Y on the song list):
-
-  - Gameplay > Controller mode: press-to-hit (Joy-Con / Pro Controller),
-    strum, or Wii guitar.
-  - Audio / video sync > Calibrate audio: tap along to the clicks.
-    Then Calibrate video: tap as the notes cross the line.
-    Do the audio one first.
-  - Customize: pick a highway and note colours.
-
-B goes back in every menu. On the song list: A picks a song, then choose the instrument and
-difficulty. X deletes a song, ZR changes the sort order, and left/right
-jump between letters.
-
-Hold minus for two seconds on any screen to get back to the song list.
-Settings are saved in settings.cfg and high scores in scores.cfg, both
-in sd:/switch/switch-hero/.
+CREDITS
+-------
+Switch Hero by Rodrigo Ferreira, with career, stage and battles by
+Rafael Bonaldi (MIT License, see LICENSE.txt).
+Mixtape Edition by Alcalius: menus, guitarist creator, save tapes, shop,
+awards, posters and the band book.
+Fonts: Archivo Black, DM Mono, Permanent Marker (SIL Open Font License /
+Apache License, bundled inside the game).

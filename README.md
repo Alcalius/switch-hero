@@ -1,4 +1,9 @@
-# Switch Hero 0.4
+# Switch Hero 0.4.1 — Mixtape Edition
+
+**Mixtape Edition by Alcalius**, an unofficial edition of
+[Switch Hero](https://github.com/R-drg/switch-hero) by Rodrigo Ferreira, with the
+career, 3D stage, duels and band career by
+[Rafael Bonaldi](https://github.com/RBonaldi/switch-hero).
 
 A five-fret rhythm game for Nintendo Switch homebrew, written in C++17 and SDL2.
 It plays Clone Hero-style song folders, downloads charts from
@@ -7,27 +12,53 @@ Controller or a Wii guitar, and seats up to four players in split screen. It
 speaks English, Brazilian Portuguese and Spanish. It is an independent implementation, not a port of
 Clone Hero's proprietary source.
 
-![The stage behind the highway](docs/stage.jpg)
+![Title screen](docs/title.jpg)
 
-| Star power at the stadium | The garage |
+## What's new in the Mixtape Edition
+
+- **A new look for every menu**: cream J-card paper, highlighter yellow and
+  handwritten marker on a warm dark ground, with new fonts (Archivo Black and
+  DM Mono beside Permanent Marker). The title screen has a cassette with your
+  library on its label.
+- **A tidier main menu**: Play, Practice, Download songs, Options and Quit.
+  Play opens the game modes: Career, Band Career, Quickplay, Multiplayer and Battle.
+- **Make your guitarist**: body, skin, hair and hair colour, and a first guitar,
+  previewed live on the stage. Your guitarist plays every song.
+- **Three save tapes** each for Career and Band Career, with their own stars,
+  stats and progress.
+- **Careers need 24 songs** charted at the chosen difficulty, so all eight
+  venues fill up; more songs always mean more venues.
+- **A shop in four sections** (clothes, guitars, accessories, stage) with a live
+  preview: shirts, jackets, pants, shoes, hair, hats, glasses, guitar shapes
+  (offset, single-cut, double-cut, arrow, star) and finishes (two-tone,
+  sunburst, stripes, checkerboard, flames). Some items need career stars.
+- **Highways and note colours are earned** in the shop, and Options offers the
+  ones you have bought.
+- **Rival prizes**: each rival gives away an item that is never sold.
+- **Awards, posters and a band book** (+ on the career screen): stats, twelve
+  awards with cash, and a poster for every venue you finish.
+- **Promoter notes** introduce every new venue; your band's name is painted on
+  the kick drum.
+- **A song list built around the album cover**, with its colours washed behind
+  it, and **L for a random song**.
+- **Modern rock and star power meters**, a concert hall behind split screen,
+  and lyrics that sit clear of the highway.
+
+| Play | Song list |
 |---|---|
-| ![Star power](docs/stage-power.jpg) | ![The garage](docs/venue-garage.jpg) |
-| **New career** | **The road** |
-| ![New career](docs/career-new.jpg) | ![Career](docs/career.jpg) |
-| **The shop** | **A rival duel** |
-| ![Shop](docs/shop.jpg) | ![Duel](docs/duel.jpg) |
-| **Duel won** | **Band career: the Inferno** |
-| ![Duel won](docs/duel-won.jpg) | ![The Inferno](docs/band-career.jpg) |
-| **Lived, the final boss** | **Lived beaten** |
-| ![Lived](docs/lived.jpg) | ![Lived beaten](docs/lived-beaten.jpg) |
-| **Out: a bandmate's star power saves you** | **Band result: everyone's average** |
-| ![Out](docs/band-out.jpg) | ![Band result](docs/band-result.jpg) |
-| **Battle menu** | **Player vs player** |
-| ![Battle](docs/battle.jpg) | ![Battle attack](docs/battle-attack.jpg) |
-| **Harder careers go further** | **Capitã Maré, the harbour boss** |
-| ![Expert career](docs/career-expert.jpg) | ![Capitã Maré](docs/boss-captain.jpg) |
-| **Grizzlo, the glacier boss** | **Zorg Nebula, the orbital boss** |
-| ![Grizzlo](docs/boss-grizzlo.jpg) | ![Zorg Nebula](docs/boss-zorg.jpg) |
+| ![Play menu](docs/play-menu.jpg) | ![Song list](docs/song-list.jpg) |
+| **On stage** | **Make your guitarist** |
+| ![Gameplay](docs/gameplay.jpg) | ![Guitarist creator](docs/creator.jpg) |
+| **Save tapes** | **The road** |
+| ![Save tapes](docs/save-tapes.jpg) | ![Career](docs/career.jpg) |
+| **A note from the promoter** | **Band book** |
+| ![Promoter note](docs/promoter-note.jpg) | ![Band book](docs/band-book.jpg) |
+| **Shop: accessories** | **Shop: guitars** |
+| ![Shop](docs/shop.jpg) | ![Shop guitars](docs/shop-guitars.jpg) |
+| **Shop: highways, previewed live** | **Options** |
+| ![Shop highways](docs/shop-highways.jpg) | ![Options](docs/options.jpg) |
+| **Split screen** | **Results** |
+| ![Multiplayer](docs/multiplayer.jpg) | ![Results](docs/results.jpg) |
 
 ## Stage, career, band career and battles
 
