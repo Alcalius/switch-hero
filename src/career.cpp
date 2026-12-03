@@ -53,20 +53,121 @@ const std::vector<Venue> &venues() {
 
 const std::vector<Item> &shop() {
     static const std::vector<Item> items = {
-        {"guitar-teal", "Teal Offset", Item::Guitar, 0, 0x1f9e99},
-        {"guitar-sunburst", "Sunburst", Item::Guitar, 400, 0xc8641e},
-        {"guitar-black", "Matte Black", Item::Guitar, 650, 0x1a1a1e},
-        {"guitar-pearl", "Pearl White", Item::Guitar, 900, 0xe8e6de},
-        {"guitar-cherry", "Cherry Red", Item::Guitar, 1200, 0xa0141e},
-        {"guitar-gold", "Gold Top", Item::Guitar, 2600, 0xd9a93a},
+        // Clothes
+        {"top-red", "Red Tee", Item::Top, 0, 0x9e2429},
+        {"top-black", "Black Tee", Item::Top, 150, 0x1e1e22},
+        {"top-white", "White Tee", Item::Top, 150, 0xe6e2d6},
+        {"top-green", "Green Tee", Item::Top, 200, 0x3f7a4a},
+        {"top-yellow", "Yellow Band Tee", Item::Top, 250, 0xe0b830},
+        {"top-flannel", "Blue Flannel", Item::Top, 300, 0x3c5a8c},
         {"jacket-black", "Black Leather", Item::Jacket, 0, 0x1a1a1c},
         {"jacket-denim", "Denim", Item::Jacket, 350, 0x3c5a8c},
         {"jacket-red", "Red Varsity", Item::Jacket, 750, 0x9a1e24},
         {"jacket-white", "White Studs", Item::Jacket, 1000, 0xdcdcde},
         {"jacket-silver", "Silver Glam", Item::Jacket, 2200, 0xa8acb8},
-        {"stage-pyro", "Fire Columns", Item::Stage, 3000, 0},
+        {"cut-vest", "Sleeveless cut", Item::Cut, 0, 0, 0},
+        {"cut-sleeves", "With sleeves", Item::Cut, 300, 0, 1},
+        {"cut-none", "No jacket", Item::Cut, 0, 0, 2},
+        {"pants-blue", "Blue Jeans", Item::Pants, 0, 0x33425f},
+        {"pants-black", "Black Jeans", Item::Pants, 200, 0x1e1e22},
+        {"pants-khaki", "Khaki", Item::Pants, 250, 0xa08c64},
+        {"pants-red", "Red Pants", Item::Pants, 400, 0x8a1e22},
+        {"pants-white", "White Jeans", Item::Pants, 400, 0xe6e2d6},
+        {"shoes-black", "Black Boots", Item::Shoes, 0, 0x1f1a17},
+        {"shoes-white", "White Sneakers", Item::Shoes, 200, 0xefefe8},
+        {"shoes-brown", "Brown Boots", Item::Shoes, 300, 0x5a3a22},
+        {"shoes-red", "Red Boots", Item::Shoes, 450, 0x9a1e24},
+        // Guitars
+        {"shape-offset", "Offset", Item::Shape, 0, 0, 0},
+        {"shape-single", "Single-Cut", Item::Shape, 800, 0, 1},
+        {"shape-double", "Double-Cut", Item::Shape, 800, 0, 2},
+        {"shape-arrow", "Arrow", Item::Shape, 1400, 0, 3},
+        {"shape-star", "Star", Item::Shape, 2000, 0, 4},
+        {"finish-solid", "Solid", Item::Finish, 0, 0, 0},
+        {"finish-twotone", "Two-Tone", Item::Finish, 500, 0, 1},
+        {"finish-sunburst", "Sunburst", Item::Finish, 700, 0, 2},
+        {"finish-stripes", "Racing Stripes", Item::Finish, 900, 0, 3},
+        {"finish-checker", "Checkerboard", Item::Finish, 1100, 0, 4},
+        {"finish-flames", "Flames", Item::Finish, 1800, 0, 5},
+        {"guitar-teal", "Teal", Item::Guitar, 0, 0x1f9e99},
+        {"guitar-sunburst", "Sunburst", Item::Guitar, 400, 0xc8641e},
+        {"guitar-black", "Matte Black", Item::Guitar, 650, 0x1a1a1e},
+        {"guitar-pearl", "Pearl White", Item::Guitar, 900, 0xe8e6de},
+        {"guitar-cherry", "Cherry Red", Item::Guitar, 1200, 0xa0141e},
+        {"guitar-gold", "Gold Top", Item::Guitar, 2600, 0xd9a93a},
+        // Accessories
+        {"hair-long", "Long", Item::Hair, 150, 0, 1},
+        {"hair-bob", "Bob", Item::Hair, 150, 0, 3},
+        {"hair-crop", "Spiky crop", Item::Hair, 150, 0, 0},
+        {"hair-mohawk", "Mohawk", Item::Hair, 150, 0, 4},
+        {"hair-ponytail", "Ponytail", Item::Hair, 150, 0, 5},
+        {"hair-bun", "Bun", Item::Hair, 150, 0, 6},
+        {"hair-buzz", "Buzz cut", Item::Hair, 150, 0, 7},
+        {"hair-bald", "Bald", Item::Hair, 150, 0, 8},
+        {"dye-black", "Black", Item::Dye, 100, 0x1d1a18, 0},
+        {"dye-brown", "Brown", Item::Dye, 100, 0x5b3a22, 1},
+        {"dye-blonde", "Blonde", Item::Dye, 100, 0xd8b46a, 2},
+        {"dye-platinum", "Platinum", Item::Dye, 100, 0xe6e2d6, 3},
+        {"dye-violet", "Violet", Item::Dye, 100, 0x7a4cc2, 4},
+        {"dye-red", "Red", Item::Dye, 100, 0xc8322b, 5},
+        {"head-none", "Nothing on top", Item::Head, 0, 0, 0},
+        {"head-beanie", "Black Beanie", Item::Head, 300, 0x1a1a1c, 1},
+        {"head-cap", "Red Cap", Item::Head, 450, 0xc8322b, 2},
+        {"head-bandana", "Paisley Bandana", Item::Head, 350, 0x3d5a8c, 4},
+        {"head-cowboy", "Cowboy Hat", Item::Head, 900, 0x6b4a2e, 3},
+        {"glasses-none", "No glasses", Item::Glasses, 0, 0, 0},
+        {"glasses-shades", "Dark Shades", Item::Glasses, 400, 0x23201c, 1},
+        {"glasses-round", "Round Glasses", Item::Glasses, 400, 0x5a3a22, 2},
+        {"glasses-star", "Star Shades", Item::Glasses, 2400, 0xffd23f, 3},
+        // Stage
+        {"stage-pyro", "Fire Columns", Item::Stage, 3000, 0xff8a1a},
     };
     return items;
+}
+const std::vector<ShopSection> &shopSections() {
+    static const std::vector<ShopSection> sections = {
+        {"CLOTHES", {{"TOP", {Item::Top}}, {"JACKET", {Item::Jacket, Item::Cut}}, {"PANTS", {Item::Pants}}, {"SHOES", {Item::Shoes}}}},
+        {"GUITARS", {{"SHAPE", {Item::Shape}}, {"FINISH", {Item::Finish}}, {"COLOR", {Item::Guitar}}}},
+        {"ACCESSORIES", {{"HAIR", {Item::Hair}}, {"DYE", {Item::Dye}}, {"HEAD", {Item::Head}}, {"GLASSES", {Item::Glasses}}}},
+        {"STAGE", {{"STAGE", {Item::Stage}}}},
+    };
+    return sections;
+}
+bool wearing(const Career &c, const Item &i) {
+    const auto &a = c.avatar;
+    switch (i.kind) {
+    case Item::Guitar: return c.guitar == i.id;
+    case Item::Jacket: return c.jacket == i.id;
+    case Item::Stage: return c.pyro && c.owns(i.id);
+    case Item::Top: return a.top == i.color;
+    case Item::Pants: return a.pants == i.color;
+    case Item::Shoes: return a.shoes == i.color;
+    case Item::Shape: return a.shape == i.value;
+    case Item::Finish: return a.finish == i.value;
+    case Item::Hair: return a.hair == i.value;
+    case Item::Dye: return a.hairColor == i.value;
+    case Item::Head: return a.headwear == i.value && (i.value == 0 || a.headColor == i.color);
+    case Item::Glasses: return a.glasses == i.value;
+    case Item::Cut: return a.jacketStyle == i.value;
+    }
+    return false;
+}
+void wear(Career &c, avatar::Avatar &a, const Item &i) {
+    switch (i.kind) {
+    case Item::Guitar: c.guitar = i.id; break;
+    case Item::Jacket: c.jacket = i.id; break;
+    case Item::Stage: c.pyro = !c.pyro; break;
+    case Item::Top: a.top = i.color; break;
+    case Item::Pants: a.pants = i.color; break;
+    case Item::Shoes: a.shoes = i.color; break;
+    case Item::Shape: a.shape = i.value; break;
+    case Item::Finish: a.finish = i.value; break;
+    case Item::Hair: a.hair = i.value; break;
+    case Item::Dye: a.hairColor = i.value; break;
+    case Item::Head: a.headwear = i.value, a.headColor = i.color; break;
+    case Item::Glasses: a.glasses = i.value; break;
+    case Item::Cut: a.jacketStyle = i.value; break;
+    }
 }
 const Item *findItem(const std::string &id) {
     for (const auto &i : shop())
@@ -425,6 +526,6 @@ int bandAverage(const std::vector<int> &stars) {
 }
 bool Career::owns(const std::string &id) const {
     const Item *i = findItem(id);
-    return i && (i->price == 0 || owned.count(id));
+    return i && (i->price == 0 || owned.count(id) || (i->kind >= Item::Top && wearing(*this, *i)));
 }
 } // namespace fret::career
