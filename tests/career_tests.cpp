@@ -51,6 +51,18 @@ int main() {
     }
     check((tiers.front().songs.front().rating) <= (tiers.back().songs.front().rating), "the career gets harder");
     check(buildSetlists({}, 3).empty(), "no songs, no career");
+    {
+        // The guitarist survives a save and a load.
+        avatar::Avatar a;
+        a.body = 1, a.skin = 4, a.hair = 5, a.hairColor = 3, a.top = 0x123456, a.jacketStyle = 2, a.headwear = 3,
+        a.glasses = 2, a.shape = 4, a.finish = 5, a.finish2 = 0xabcdef;
+        const auto b = avatar::parse(avatar::serialize(a));
+        check(b.body == 1 && b.skin == 4 && b.hair == 5 && b.hairColor == 3 && b.top == 0x123456 && b.jacketStyle == 2 &&
+                  b.headwear == 3 && b.glasses == 2 && b.shape == 4 && b.finish == 5 && b.finish2 == 0xabcdef,
+              "the guitarist is saved whole");
+        check(avatar::parse("hair=2 skin=99").hair != 2 && avatar::parse("skin=99").skin == avatar::Skins - 1,
+              "bad values are kept in range");
+    }
     check(buildSetlists({pool[0], pool[1], pool[2]}, 3).size() == 1, "a tiny library still makes one venue");
     {
         // More songs never make fewer venues, and 24 fill all eight.

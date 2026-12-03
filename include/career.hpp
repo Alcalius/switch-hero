@@ -1,4 +1,5 @@
 #pragma once
+#include "avatar.hpp"
 // Career mode: the band's climb from a garage to a stadium.
 //
 // Setlists are built from the player's own library, easiest charts first, and
@@ -68,6 +69,7 @@ struct Career {
     std::set<int> beaten;            // rivals beaten in a duel
     std::string guitar = "guitar-teal", jacket = "jacket-black";
     bool pyro = false; // fire columns bought and switched on
+    avatar::Avatar avatar; // the player's guitarist
     bool stale = false; // setlists from before they were ordered by the charts themselves
     int staleFrom = 0;  // the save's version when stale: 1 unordered, 2 before the extra venues
 

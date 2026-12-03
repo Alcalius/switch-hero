@@ -3,6 +3,7 @@
 // player's guitarist and a drummer on the riser), lights, an LED wall and a
 // crowd. Everything is drawn procedurally with the look:: primitives and
 // reacts to the song and to how the player is doing.
+#include "avatar.hpp"
 #include <cstdint>
 
 namespace fret::stage {
@@ -19,6 +20,10 @@ struct Cues {
     int venue = -1;
     unsigned guitarColor = 0x1f9e99, jacketColor = 0x1a1a1c;
     bool pyro = false;
+    // The player's own guitarist from the career; the default guitarist without one.
+    bool custom = false;
+    avatar::Avatar avatar;
+    bool closeup = false; // the camera close on the guitarist (character creator, shop)
     // Duels: the rival takes the singer's spot (0 Dona Rubi, 1 Viktor Kade, 2 MK-77, 3 Lived).
     int rival = -1;
     unsigned rivalColor = 0xffffff;
