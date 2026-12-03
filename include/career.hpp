@@ -70,6 +70,12 @@ struct Career {
     std::string guitar = "guitar-teal", jacket = "jacket-black";
     bool pyro = false; // fire columns bought and switched on
     avatar::Avatar avatar; // the player's guitarist
+    // Careers in save slots keep their own stars (in bandStars) instead of
+    // reading scores.cfg, so two tapes never share progress.
+    bool ownRecord = false;
+    // Stats for the save slot screen.
+    int bestStreak = 0, fullCombos = 0;
+    double secondsPlayed = 0;
     bool stale = false; // setlists from before they were ordered by the charts themselves
     int staleFrom = 0;  // the save's version when stale: 1 unordered, 2 before the extra venues
 
