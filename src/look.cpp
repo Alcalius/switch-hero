@@ -1037,15 +1037,13 @@ void createAll() {
                                return SDL_Color{255, 255, 255, u8(std::pow(std::clamp(1 - d, 0.0f, 1.0f), 2.2f) * 255)};
                            }),
                      SDL_BLENDMODE_ADD);
-    // Painted cinder-block wall: blotchy concrete, grime streaks and scratches.
+    // Mixtape: a warm, nearly flat dark ground with a faint paper-fibre mottle.
     wallTex = upload(paint(640, 360,
                            [](int x, int y) {
-                               float n = fbm(x / 64.0f, y / 64.0f, 10, 7, 5);
-                               float grit = hash01(uint32_t(x * 7919 + y * 104729)) * 10;
-                               float streak = std::pow(fbm(x / 9.0f, y / 140.0f, 72, 31, 3), 3.0f) * 26;
-                               float block = (y % 90 < 2 || (x + (y / 90 % 2) * 110) % 220 < 2) ? -9 : 0;
-                               float v = 17 + n * 26 + grit - streak + block;
-                               return SDL_Color{u8(v), u8(v), u8(v * 1.08f + 2), 255};
+                               float n = fbm(x / 80.0f, y / 80.0f, 8, 7, 4);
+                               float grit = hash01(uint32_t(x * 7919 + y * 104729)) * 4;
+                               float v = 22 + n * 9 + grit;
+                               return SDL_Color{u8(v + 4), u8(v + 1), u8(v - 2), 255};
                            }),
                       SDL_BLENDMODE_BLEND);
     vignetteTex = upload(paint(160, 90,
@@ -1055,7 +1053,7 @@ void createAll() {
                                    return SDL_Color{0, 0, 0, u8(std::pow(std::clamp(d, 0.0f, 1.3f), 2.4f) * 190)};
                                }),
                          SDL_BLENDMODE_BLEND);
-    scanTex = upload(paint(2, 360, [](int, int y) { return SDL_Color{0, 0, 0, Uint8(y % 2 ? 26 : 0)}; }),
+    scanTex = upload(paint(2, 360, [](int, int y) { return SDL_Color{0, 0, 0, Uint8(y % 2 ? 10 : 0)}; }),
                      SDL_BLENDMODE_BLEND, SDL_ScaleModeNearest);
     // Film grain for the grade pass. Sparse and slightly warm, so it reads as
     // emulsion and old CRT noise rather than as a uniform static wash.
@@ -1066,27 +1064,21 @@ void createAll() {
                                 return SDL_Color{255, 244, 228, u8(std::pow(s, 1.7f) * 255)};
                             }),
                       SDL_BLENDMODE_ADD, SDL_ScaleModeNearest);
-    // Duct tape: woven silver cloth with torn ends.
+    // Mixtape: a strip of cream J-card paper with a faint fibre and a soft edge.
     tapeTex = upload(paint(320, 72,
                            [](int x, int y) {
-                               float jagL = 5 + hash01(uint32_t(y / 3) * 977u) * 11;
-                               float jagR = 5 + hash01(uint32_t(y / 3) * 613u + 5) * 11;
-                               if (x < jagL || 319 - x < jagR)
-                                   return SDL_Color{0, 0, 0, 0};
-                               float weave = (x % 4 == 0 ? -10 : 0) + (y % 5 == 0 ? -8 : 0);
-                               float n = fbm(x / 40.0f, y / 20.0f, 8, 11, 3) * 30;
-                               float sheen = std::exp(-std::pow((y - 20) / 10.0f, 2.0f)) * 22;
-                               float edge = (y < 2 || y > 69) ? -30 : 0;
-                               float v = 128 + n + weave + sheen + edge + hash01(uint32_t(x * 31 + y * 131)) * 8;
-                               return SDL_Color{u8(v), u8(v), u8(v + 4), 250};
+                               float n = fbm(x / 30.0f, y / 12.0f, 11, 11, 3) * 8;
+                               float fibre = hash01(uint32_t(x * 31 + y * 131)) * 5;
+                               float edge = (y < 1 || y > 70 || x < 1 || x > 318) ? -40 : 0;
+                               float v = n + fibre + edge;
+                               return SDL_Color{u8(234 + v), u8(225 + v), u8(205 + v), 255};
                            }),
                       SDL_BLENDMODE_BLEND);
     metalTex = upload(paint(320, 160,
                             [](int x, int y) {
-                                float brush = fbm(x / 90.0f, y / 1.5f, 4, 23, 3) * 26;
-                                float light = (1 - float(y) / 160) * 20;
-                                float v = 26 + brush + light + hash01(uint32_t(x * 13 + y * 7177)) * 5;
-                                return SDL_Color{u8(v), u8(v + 1), u8(v + 6), 255};
+                                float n = fbm(x / 60.0f, y / 40.0f, 4, 23, 3) * 5;
+                                float v = 40 + n + hash01(uint32_t(x * 13 + y * 7177)) * 3;
+                                return SDL_Color{u8(v + 3), u8(v - 1), u8(v - 5), 255};
                             }),
                       SDL_BLENDMODE_BLEND);
     // Highway surfaces are painted when first shown (see board()): a dozen of
@@ -1420,21 +1412,18 @@ void text(float x, float y, const std::string &raw, const Style &st) {
 
 // ---------------------------------------------------------------- set pieces
 void wall(double time, SDL_Color light) {
+    (void)light; // the mixtape look keeps one warm light whatever the screen asks for
     flushBatch();
-    SDL_SetRenderDrawColor(renderer, 8, 8, 10, 255);
+    SDL_SetRenderDrawColor(renderer, 27, 24, 21, 255);
     SDL_RenderClear(renderer);
     blit(wallTex, 0, 0, W, H);
-    // A TV left on in a dark room, plus a warm lamp in the far corner.
-    float flicker = .92f + .08f * std::sin(float(time) * 7.3f) * std::sin(float(time) * 2.1f);
-    glow(170, 820, 1500, 1100, alpha(light, .42f * flicker));
-    glow(1180, -80, 900, 620, {200, 40, 30, 70});
-    // Dust drifting through the light.
-    for (uint32_t i = 0; i < 22; ++i) {
-        float speed = 8 + hash01(i * 3) * 14;
+    glow(1100, -60, 1100, 700, {255, 190, 110, 26});
+    for (uint32_t i = 0; i < 14; ++i) {
+        float speed = 6 + hash01(i * 3) * 10;
         float px = hash01(i * 7 + 1) * W + std::sin(float(time) * .3f + i) * 30;
         float py = H + 20 - float(std::fmod(time * speed + hash01(i * 11) * (H + 40), H + 40));
-        float s = 3 + hash01(i * 13) * 5;
-        glow(px, py, s, s, {255, 230, 200, Uint8(40 + hash01(i * 17) * 50)});
+        float s = 3 + hash01(i * 13) * 4;
+        glow(px, py, s, s, {255, 230, 200, Uint8(25 + hash01(i * 17) * 35)});
     }
 }
 // The grade, over the finished frame. This used to be blitted as part of the
@@ -1446,7 +1435,7 @@ void wall(double time, SDL_Color light) {
 void grade(double time) {
     // Softer than when this sat behind the scene: over the HUD a heavy vignette
     // eats the controller hints along the bottom edge.
-    blit(vignetteTex, 0, 0, W, H, {255, 255, 255, 200});
+    blit(vignetteTex, 0, 0, W, H, {255, 255, 255, 110});
     blit(scanTex, 0, 0, W, H);
     // Tile the grain at 1:1. Stretching one tile over the screen turns the noise
     // into visible blocks, which looks like a compression artefact rather than
@@ -1471,18 +1460,22 @@ void tape(float cx, float cy, float w, float h, float angleDeg, float shade) {
     blitRotated(tapeTex, cx, cy, w, h, angleDeg, {v, v, v, 255});
 }
 void plate(float x, float y, float w, float h) {
-    rect(x + 6, y + 8, w, h, {0, 0, 0, 120});
+    rect(x + 4, y + 10, w, h, {0, 0, 0, 110});
     blit(metalTex, x, y, w, h);
-    rect(x, y, w, 2, {210, 212, 222, 160});
-    rect(x, y + h - 3, w, 3, {0, 0, 0, 170});
-    rect(x, y, 2, h, {160, 162, 172, 90});
-    rect(x + w - 2, y, 2, h, {0, 0, 0, 120});
-    for (auto [sx, sy] : {std::pair{x + 16, y + 16}, {x + w - 16, y + 16}, {x + 16, y + h - 16}, {x + w - 16, y + h - 16}}) {
-        disc(sx + 1, sy + 2, 8, 8, {0, 0, 0, 150}, {0, 0, 0, 0}, 16);
-        disc(sx, sy, 7, 7, {200, 202, 212, 255}, {70, 72, 82, 255}, 16);
-        float a = hash01(uint32_t(sx * 31 + sy)) * Tau;
-        thickLine(sx - std::cos(a) * 5, sy - std::sin(a) * 5, sx + std::cos(a) * 5, sy + std::sin(a) * 5, 2, {30, 30, 36, 255});
-    }
+    rect(x, y, w, 1, {68, 62, 54, 255});
+    rect(x, y + h - 1, w, 1, {68, 62, 54, 255});
+    rect(x, y, 1, h, {68, 62, 54, 255});
+    rect(x + w - 1, y, 1, h, {68, 62, 54, 255});
+}
+void card(float x, float y, float w, float h, SDL_Color paper) {
+    rect(x + 6, y + 14, w, h, {0, 0, 0, 120});
+    rect(x + 2, y + 5, w, h, {0, 0, 0, 70});
+    rect(x, y, w, h, paper);
+    rect(x, y + h - 2, w, 2, mix(paper, {0, 0, 0, 255}, .12f));
+}
+void highlight(float x, float y, float w, float h, SDL_Color c) {
+    // A highlighter swipe: slightly skewed, with ragged ends.
+    quad({x + 8, y + 2}, {x + w - 2, y}, {x + w - 8, y + h}, {x + 2, y + h - 2}, c);
 }
 void burnedCd(float cx, float cy, float r, double time) {
     disc(cx + 10, cy + 14, r * 1.04f, r * 1.04f, {0, 0, 0, 160}, {0, 0, 0, 0}, 64);
@@ -1627,11 +1620,10 @@ void sticker(float cx, float cy, float r, float angleDeg, SDL_Color fill, const 
     text(cx + std::sin(a) * lift, cy - std::cos(a) * lift, label, s);
 }
 void button(float x, float y, const std::string &glyph, const std::string &label) {
-    disc(x + 14, y + 15, 15, 15, {0, 0, 0, 160}, {0, 0, 0, 0}, 20);
-    disc(x + 13, y + 13, 14, 14, {210, 212, 222, 255}, {90, 92, 104, 255}, 20);
-    disc(x + 13, y + 13, 11, 11, {30, 30, 36, 255}, {12, 12, 16, 255}, 20);
+    disc(x + 13, y + 13, 13, 13, {239, 230, 210, 255}, {226, 216, 194, 255}, 24);
     Style g;
     g.face = Face::Body, g.size = glyph.size() > 1 ? 11 : 15, g.align = Align::Center;
+    g.top = g.bottom = {27, 24, 21, 255};
     text(x + 13, y + (glyph.size() > 1 ? 7 : 4), glyph, g);
     Style l;
     l.face = Face::Body, l.size = 17, l.top = l.bottom = ink::dim;

@@ -45,10 +45,13 @@ using look::Align;
 using look::Face;
 using look::Style;
 
+// Headings in Archivo Black: flat ink, no chrome gradient or slant. `bottom` is
+// kept for the call sites; the mixtape look prints in one colour.
 Style stencil(float size, SDL_Color top = ink::chrome, SDL_Color bottom = ink::steel) {
+    (void)bottom;
     Style s;
-    s.face = Face::Stencil, s.size = size, s.top = top, s.bottom = bottom;
-    s.outline = {0, 0, 0, 220}, s.outlineWidth = std::max(2.0f, size / 22), s.shear = .1f;
+    s.face = Face::Stencil, s.size = size, s.top = s.bottom = top;
+    s.outline = {0, 0, 0, 140}, s.outlineWidth = std::max(1.0f, size / 40);
     return s;
 }
 Style marker(float size, SDL_Color c = ink::marker, float angle = 0) {
@@ -1128,13 +1131,13 @@ void highway(const Song &song, const Session &session, const Settings &settings,
 void loadingScreen(const std::string &label, float progress, int count, double ui) {
     wall(ui, ink::crt);
     auto title = stencil(66, ink::chrome, {116, 122, 138, 255});
-    title.align = Align::Center, title.glow = alpha(ink::crt, .5f), title.glowSpread = 1.2f;
+    title.align = Align::Center;
     text(640, 96, "SWITCH", title);
-    auto burning = stencil(66, {255, 196, 60, 255}, {206, 26, 20, 255});
-    burning.align = Align::Center, burning.glow = alpha(ink::blood, .85f), burning.glowSpread = 1.25f;
-    text(654, 152, "HERO", burning);
+    auto burning = stencil(66, ink::paper);
+    burning.align = Align::Center;
+    text(640, 152, "HERO", burning);
     burnedCd(640, 356, 104, ui);
-    auto note = marker(28, {206, 208, 218, 255}, -2);
+    auto note = marker(28, {189, 179, 160, 255}, -2);
     note.align = Align::Center;
     text(640, 470, count > 0 ? tr(count == 1 ? "found {} song" : "found {} songs", count) : tr("reading your sd card"),
          note);
@@ -1215,7 +1218,7 @@ std::string altGlyph(bool guitar) { return guitar ? fretGlyph(2) : "Y"; }
 // A saved best as a compact line: stars, score and a full combo tag.
 void bestLine(float x, float y, const Record &r, SDL_Color ink, float size = 15) {
     for (int i = 0; i < 5; ++i)
-        star(x + 7 + i * 16, y + size * .55f, 6.5f, 0, i < r.stars ? SDL_Color{255, 196, 40, 255} : SDL_Color{70, 70, 80, 255},
+        star(x + 7 + i * 16, y + size * .55f, 6.5f, 0, i < r.stars ? SDL_Color{255, 196, 40, 255} : SDL_Color{80, 73, 65, 255},
              {18, 18, 22, 255});
     const std::string label = tr("BEST {}", grouped(r.score));
     text(x + 88, y, label, body(size, ink));
@@ -1229,26 +1232,54 @@ void hints(const std::vector<std::pair<std::string, std::string>> &items, float 
         x += 34 + measure(label, Face::Body, 17) + 36;
     }
 }
-// A vertical menu. The selected item is written in Sharpie on a strip of
-// tape; the rest are stamped in chrome, dimmed when they cannot be picked.
+// Body text wrapped to a width, line by line.
+void wrapText(float x, float y, float width, const std::string &textIn, float size, SDL_Color c) {
+    std::istringstream words(textIn);
+    std::string line, w;
+    float yy = y;
+    while (words >> w) {
+        const std::string tryLine = line.empty() ? w : line + " " + w;
+        if (!line.empty() && measure(tryLine, Face::Body, size) > width) {
+            text(x, yy, line, body(size, c));
+            yy += size * 1.4f, line = w;
+        } else
+            line = tryLine;
+    }
+    if (!line.empty())
+        text(x, yy, line, body(size, c));
+}
+// Dashed pencil rule across a card.
+void dashed(float x1, float x2, float y, SDL_Color c = ink::rule) {
+    for (float x = x1; x < x2; x += 10)
+        rect(x, y, std::min(6.0f, x2 - x), 1.5f, c);
+}
+// A vertical menu written on a J-card: numbered rows in marker, the selected
+// one swiped with highlighter, dimmed when it cannot be picked.
 void menu(float cx, float y, float spacing, const std::vector<std::string> &items, int selected, double ui,
           float width = 440, float size = 34, const std::vector<bool> &enabled = {}) {
-    for (int i = 0; i < int(items.size()); ++i) {
+    (void)ui;
+    const int n = int(items.size());
+    const float left = cx - width / 2 - 24, top = y - spacing / 2 - 26, w = width + 48;
+    card(left, top, w, n * spacing + 40);
+    rect(left + 20, top + 16, w - 40, 2, ink::marker);
+    for (int i = 0; i < n; ++i) {
         const float cy = y + i * spacing;
         const bool on = i == selected, live = enabled.empty() || enabled[size_t(i)];
-        if (on) {
-            const float angle = (hash01(uint32_t(i) * 131) - .5f) * 3;
-            glow(cx, cy, width * 1.25f, spacing * 1.8f, alpha(ink::acid, .2f));
-            tape(cx, cy, width, spacing * .86f, angle);
-            auto s = marker(size, live ? ink::marker : SDL_Color{110, 110, 118, 255}, angle);
-            s.align = Align::Center, s.maxWidth = width - 70;
-            text(cx, cy - size * .62f, items[size_t(i)], s);
-            const float bob = 4 * std::sin(float(ui) * 6);
-            text(cx - width / 2 - 34 + bob, cy - size * .7f, ">", marker(size * 1.2f, ink::acid, angle));
-        } else {
-            auto s = stencil(size * .8f, live ? ink::chrome : ink::faint, live ? ink::steel : ink::faint);
-            s.align = Align::Center, s.maxWidth = width - 40;
-            text(cx, cy - size * .5f, items[size_t(i)], s);
+        if (on)
+            highlight(left + 12, cy - spacing * .44f, w - 24, spacing * .88f);
+        else if (i + 1 < n && i + 1 != selected)
+            dashed(left + 24, left + w - 24, cy + spacing / 2);
+        char num[4];
+        std::snprintf(num, sizeof num, "%02d", i + 1);
+        text(left + 30, cy - 8, num, body(15, live ? ink::marker : ink::rule));
+        const float sz = on ? size : size * .84f;
+        auto s = marker(sz, !live ? ink::rule : on ? ink::marker : ink::pencil);
+        s.maxWidth = w - 110;
+        text(left + 72, cy - sz * .62f, items[size_t(i)], s);
+        if (on && live) {
+            auto arrow = body(18, ink::marker);
+            arrow.align = Align::Right;
+            text(left + w - 30, cy - 11, ">", arrow);
         }
     }
 }
@@ -1822,6 +1853,9 @@ int main(int argc, char **argv) {
         int settingRow = 0, remapping = -1;
         // Menu cursors. optionsPage is -1 on the category list.
         int mainRow = 0, pauseRow = 0, resultRow = 0, optionsPage = -1, optionsTop = 0;
+        // The main menu and its Play page (see Screen::Main in the input handling).
+        bool playMenu = false;
+        int topRow = 0, playRow = 0;
         bool confirmReset = false;
         // Deleting a song from the list asks first; row 0 keeps it.
         bool confirmDelete = false;
@@ -2744,17 +2778,40 @@ int main(int argc, char **argv) {
                     screen = Screen::Main;
                 }
             } else if (screen == Screen::Main) {
-                // Career, band career, quickplay, practice, multiplayer, battle, download, options, quit.
+                // Two levels: the main menu (play, practice, download, options, quit)
+                // and its Play page (career, band career, quickplay, multiplayer,
+                // battle). Both pick one of the original actions, numbered as before
+                // (0 career ... 8 quit), so everything below stays as it was.
                 constexpr int quitRow = 8;
+                static constexpr int topActions[5] = {-1, 3, 6, 7, quitRow};
+                static constexpr int playActions[5] = {0, 1, 2, 4, 5};
+                bool fire = false;
                 if (up || down) {
-                    mainRow = (mainRow + quitRow + 1 + (down ? 1 : -1)) % (quitRow + 1);
+                    int &row = playMenu ? playRow : topRow;
+                    row = (row + 5 + (down ? 1 : -1)) % 5;
                     audio.playSfx(Sfx::Move);
                 }
-                // Back walks to Quit rather than quitting, so mashing back never exits.
-                if (back && mainRow != quitRow) {
-                    mainRow = quitRow;
+                mainRow = playMenu ? playActions[playRow] : topRow == 0 ? 2 : topActions[topRow];
+                if (playMenu) {
+                    if (back) {
+                        playMenu = false, topRow = 0;
+                        audio.playSfx(Sfx::Back);
+                        message.clear();
+                    } else if (accept)
+                        fire = true;
+                } else if (back && topRow != 4) {
+                    // Back walks to Quit rather than quitting, so mashing back never exits.
+                    topRow = 4;
                     audio.playSfx(Sfx::Move);
-                } else if (accept || (back && mainRow == quitRow)) {
+                } else if (accept || (back && topRow == 4)) {
+                    if (topRow == 0) {
+                        playMenu = true, playRow = 0;
+                        audio.playSfx(Sfx::Select, .7f);
+                        message.clear();
+                    } else
+                        fire = true;
+                }
+                if (fire) {
                     careerRun = false, duelRun = false, battleRun = false, multiMode = MultiMode::Versus;
                     if (mainRow <= 1) {
                         audio.playSfx(Sfx::Select, .7f);
@@ -4426,11 +4483,11 @@ int main(int argc, char **argv) {
             if (screen == Screen::Language) {
                 wall(ui, ink::crt);
                 auto title = stencil(66, ink::chrome, {116, 122, 138, 255});
-                title.align = Align::Center, title.glow = alpha(ink::crt, .5f), title.glowSpread = 1.2f;
+                title.align = Align::Center;
                 text(640, 70, "SWITCH", title);
-                auto burning = stencil(66, {255, 196, 60, 255}, {206, 26, 20, 255});
-                burning.align = Align::Center, burning.glow = alpha(ink::blood, .85f), burning.glowSpread = 1.25f;
-                text(654, 126, "HERO", burning);
+                auto burning = stencil(66, ink::paper);
+                burning.align = Align::Center;
+                text(640, 126, "HERO", burning);
                 auto head = stencil(44);
                 head.align = Align::Center;
                 text(640, 262, tr("CHOOSE YOUR LANGUAGE"), head);
@@ -4444,58 +4501,119 @@ int main(int argc, char **argv) {
                 hints({{glyphAccept, tr("SELECT")}});
             } else if (screen == Screen::Main) {
                 wall(ui, ink::crt);
-                auto title = stencil(112, ink::chrome, {116, 122, 138, 255});
-                title.glow = alpha(ink::crt, .55f), title.glowSpread = 1.2f;
-                text(70, 40, "SWITCH", title);
-                auto burning = stencil(112, {255, 196, 60, 255}, {206, 26, 20, 255});
-                burning.glow = alpha(ink::blood, .85f), burning.glowSpread = 1.25f;
-                text(94, 134, "HERO", burning);
-                text(110, 246, tr("burned mixtape vol. 1"), marker(30, {198, 200, 212, 255}, -3));
-                text(560, 226, "\\m/", marker(38, {150, 152, 166, 255}, -14));
-                star(1210, 120, 18, 12, {255, 198, 44, 255}, {18, 18, 22, 255});
-                star(40, 560, 13, -8, {226, 32, 44, 255}, {18, 18, 22, 255});
-                burnedCd(930, 360, 200, ui);
-                tape(930, 610, 230, 56, -3);
-                {
-                    auto s = marker(26, ink::marker, -3);
-                    s.align = Align::Center;
-                    text(930, 592, tr(entries.size() == 1 ? "{} SONG" : "{} SONGS", entries.size()), s);
+                const SDL_Color yellow = ink::acid;
+                if (!playMenu) {
+                    auto title = stencil(84, ink::paper);
+                    text(90, 44, "SWITCH", title);
+                    text(90, 122, "HERO", title);
+                    auto tag = marker(28, yellow, -6);
+                    text(384, 150, tr("burned mixtape vol. 1"), tag);
+                } else {
+                    text(90, 44, tr("PLAY"), stencil(84, ink::paper));
+                    text(330, 80, tr("pick your gig"), marker(28, yellow, -6));
+                    auto brand = stencil(20, ink::faint);
+                    brand.align = Align::Right, brand.outlineWidth = 0;
+                    text(1190, 60, "SWITCH HERO", brand);
                 }
-                menu(330, 300, 37,
-                     {tr("CAREER"), tr("BAND CAREER"), tr("QUICKPLAY"), tr("PRACTICE"), tr("MULTIPLAYER"), tr("BATTLE"),
-                      tr("DOWNLOAD SONGS"), tr("OPTIONS"), tr("QUIT")},
-                     mainRow, ui, 400, 25);
-                static const char *const blurbs[] = {"from the garage to the stadium",
-                                                     "two to four players, one band, all the way to the Inferno",
-                                                     "pick a song from your library", "loop a section until you nail it",
-                                                     "two to four players, split screen",
-                                                     "rematch the rivals, or battle each other",
-                                                     "grab charts from chorus encore",
-                                                     "controls, calibration and gameplay", "back to the homebrew menu"};
-                auto blurb = body(18, ink::dim);
-                blurb.align = Align::Center;
-                // Say why the multiplayer entry will refuse before it is picked, not after.
-                text(330, 640, tr((mainRow == 1 || mainRow == 4) && !platform::docked() ? "dock the console to play multiplayer"
-                                                                                       : blurbs[mainRow]),
-                     blurb);
+                const std::vector<std::string> topItems = {tr("PLAY"), tr("PRACTICE"), tr("DOWNLOAD SONGS"), tr("OPTIONS"), tr("QUIT")};
+                const std::vector<std::string> playItems = {tr("CAREER"), tr("BAND CAREER"), tr("QUICKPLAY"), tr("MULTIPLAYER"), tr("BATTLE")};
+                const bool handheld = !platform::docked();
+                std::vector<bool> playLive = {true, !handheld, true, !handheld, true};
+                if (playMenu)
+                    menu(334, 312, 56, playItems, playRow, ui, 440, 32, playLive);
+                else
+                    menu(334, 312, 56, topItems, topRow, ui, 440, 32);
+                {
+                    // Card header, written over the top rule's margin.
+                    auto side = stencil(16, ink::marker);
+                    side.outlineWidth = 0;
+                    text(110, 250, playMenu ? "SIDE B" : "SIDE A", side);
+                    auto what = body(13, ink::faint);
+                    what.align = Align::Right;
+                    text(554, 252, tr(playMenu ? "game modes" : "main menu"), what);
+                }
+                static const char *const playBlurbs[] = {"from the garage to the stadium",
+                                                         "two to four players, one band, all the way to the Inferno",
+                                                         "pick a song from your library",
+                                                         "two to four players, split screen",
+                                                         "rematch the rivals, or battle each other"};
+                static const char *const topBlurbs[] = {"career, band, quickplay, multiplayer and battle",
+                                                        "loop a section until you nail it", "grab charts from chorus encore",
+                                                        "controls, calibration and gameplay", "back to the homebrew menu"};
+                if (playMenu) {
+                    // The selected mode on a taped-down note.
+                    static const char *const players[] = {"1 PLAYER", "2-4 PLAYERS", "1 PLAYER", "2-4 PLAYERS", "SOLO OR 2-4"};
+                    const float nx = 700, ny = 210, nw = 490, nh = 250;
+                    card(nx, ny, nw, nh, ink::paperLight);
+                    rect(nx + 180, ny - 14, 130, 28, alpha(yellow, .8f));
+                    char head[48];
+                    std::snprintf(head, sizeof head, "TRACK %02d  /  %s", playRow + 1, tr(players[playRow]));
+                    text(nx + 36, ny + 34, head, body(14, ink::faint));
+                    auto big = marker(54, ink::marker);
+                    big.maxWidth = nw - 72;
+                    text(nx + 36, ny + 58, playItems[size_t(playRow)], big);
+                    wrapText(nx + 38, ny + 140, nw - 76, tr(playBlurbs[playRow]), 19, ink::pencil);
+                    if (!playLive[size_t(playRow)])
+                        sticker(nx + nw - 50, ny + nh - 40, 34, -10, ink::blood, tr("DOCK"));
+                } else {
+                    // A cassette with the library on its label.
+                    const float cx = 690, cy = 180, cw = 500, ch = 310;
+                    rect(cx + 8, cy + 16, cw, ch, {0, 0, 0, 120});
+                    rect(cx, cy, cw, ch, {43, 39, 35, 255});
+                    rect(cx, cy, cw, 2, {61, 56, 50, 255});
+                    rect(cx, cy + ch - 2, cw, 2, {20, 18, 16, 255});
+                    card(cx + 22, cy + 22, cw - 44, 196, ink::paper);
+                    rect(cx + 42, cy + 38, cw - 84, 10, yellow);
+                    text(cx + 44, cy + 56, tr("My Library"), marker(30, ink::marker));
+                    auto sideA = stencil(22, ink::marker);
+                    sideA.align = Align::Right, sideA.outlineWidth = 0;
+                    text(cx + cw - 44, cy + 60, "A", sideA);
+                    // Tape window and two turning reels.
+                    const float wy = cy + 130, wx = cx + 92, ww = cw - 184;
+                    rect(wx, wy, ww, 76, ink::ground);
+                    rect(wx + 90, wy + 24, ww - 180, 28, {74, 59, 44, 255});
+                    for (int r = 0; r < 2; ++r) {
+                        const float rx = r ? wx + ww - 46 : wx + 46, ry = wy + 38;
+                        disc(rx, ry, 27, 27, ink::paper, ink::paper, 32);
+                        disc(rx, ry, 19, 19, ink::ground, ink::ground, 32);
+                        for (int k = 0; k < 6; ++k) {
+                            const float ang = float(ui) * 1.6f + k * float(M_PI) / 3;
+                            thickLine(rx, ry, rx + std::cos(ang) * 22, ry + std::sin(ang) * 22, 3, ink::paper);
+                        }
+                        disc(rx, ry, 7, 7, ink::paper, ink::paper, 16);
+                    }
+                    auto count = stencil(34, ink::paper);
+                    count.align = Align::Center, count.outlineWidth = 0, count.tracking = 3;
+                    text(cx + cw / 2, cy + 240, tr(entries.size() == 1 ? "{} SONG" : "{} SONGS", entries.size()), count);
+                }
+                {
+                    auto blurb = body(17, ink::dim);
+                    const bool dockWarn = playMenu && !playLive[size_t(playRow)];
+                    if (dockWarn || !playMenu)
+                        text(92, 610, dockWarn ? tr("dock the console to play multiplayer") : tr(topBlurbs[topRow]), blurb);
+                }
                 if (!message.empty())
-                    text(60, 664, message, marker(22, messageInk(), -1));
-                hints({{glyphAccept, tr("SELECT")}, {glyphBack, tr("QUIT")}});
-                {
-                    // The author's signature, scrawled in the corner of the mixtape.
-                    auto sign = marker(34, {246, 240, 222, 255}, -4);
+                    text(92, 640, message, marker(22, messageInk(), -1));
+                hints({{glyphAccept, tr("SELECT")}, {glyphBack, tr(playMenu ? "BACK" : "QUIT")}});
+                if (!playMenu) {
+                    // The author's signature, scrawled in the corner of the mixtape,
+                    // and the credit for this look under it.
+                    auto sign = marker(32, ink::paper, -4);
                     sign.align = Align::Right, sign.glow = alpha(ink::blood, .7f), sign.glowSpread = 1.2f;
-                    text(1236, 624, "Rafael Bonaldi", sign);
-                    auto version = body(15, ink::faint);
-                    version.align = Align::Right;
-                    text(1236, 684, "v" SWITCH_HERO_VERSION, version);
+                    text(1190, 560, "Rafael Bonaldi", sign);
+                    auto design = marker(21, yellow, -4);
+                    design.align = Align::Right;
+                    text(1186, 604, "design: Alcalius", design);
                 }
+                auto version = body(15, ink::faint);
+                version.align = Align::Right;
+                text(1236, 684, "v" SWITCH_HERO_VERSION, version);
             } else if (screen == Screen::Sections && song) {
                 wall(ui, ink::crt);
                 text(58, 24, tr("PRACTICE"), stencil(60, ink::chrome, {116, 122, 138, 255}));
                 {
                     const auto &track = song->tracks[trackIndex];
-                    auto sub = marker(26, {198, 200, 212, 255}, -2);
+                    auto sub = marker(26, {189, 179, 160, 255}, -2);
                     sub.maxWidth = 760;
                     text(72, 104,
                          plainTitle(song->name) + "  /  " + tr(track.instrument) + " " + tr(difficultyName(track.difficulty)),
@@ -4521,8 +4639,8 @@ int main(int argc, char **argv) {
                         rect(620, y - 8, 580, 46, {0, 0, 0, 120});
                         glow(640, y + 14, 34, 34, alpha(ink::acid, .8f));
                     }
-                    disc(640, y + 14, 6, 6, on || inLoop ? ink::acid : SDL_Color{44, 46, 54, 255},
-                         on || inLoop ? mix(ink::acid, SDL_Color{0, 0, 0, 255}, .45f) : SDL_Color{26, 26, 32, 255});
+                    disc(640, y + 14, 6, 6, on || inLoop ? ink::acid : SDL_Color{56, 51, 45, 255},
+                         on || inLoop ? mix(ink::acid, SDL_Color{0, 0, 0, 255}, .45f) : SDL_Color{32, 29, 26, 255});
                     auto name = body(22, on ? ink::white : SDL_Color{200, 204, 214, 255});
                     name.maxWidth = 400;
                     text(664, y, sectionName(practiceList[k].name), name);
@@ -4552,7 +4670,7 @@ int main(int argc, char **argv) {
                 const bool askingPart = selectStep == 0;
                 text(58, 24, tr(askingPart ? "SELECT INSTRUMENT" : "SELECT DIFFICULTY"), stencil(60, ink::chrome, {116, 122, 138, 255}));
                 {
-                    auto sub = marker(26, {198, 200, 212, 255}, -2);
+                    auto sub = marker(26, {189, 179, 160, 255}, -2);
                     sub.maxWidth = 760;
                     text(72, 104, plainTitle(song->name) + (askingPart || parts.size() < 2 ? "" : "  /  " + tr(selectedPart())),
                          sub);
@@ -4578,8 +4696,7 @@ int main(int argc, char **argv) {
                         text(660, cy - 26, label, marker(38, ink::marker, angle));
                         text(616 + 3 * std::sin(float(ui) * 6), cy - 30, ">", marker(44, ink::acid, angle));
                     } else
-                        text(664, cy - 20, label, stencil(32, live ? ink::chrome : SDL_Color{70, 72, 82, 255},
-                                                          live ? ink::steel : SDL_Color{50, 52, 60, 255}));
+                        text(664, cy - 20, label, stencil(32, live ? ink::chrome : SDL_Color{84, 77, 68, 255}));
                 };
                 const char *const *letters = difficultyLetters();
                 if (askingPart) {
@@ -4591,8 +4708,8 @@ int main(int argc, char **argv) {
                         for (int d = 0; d < 4; ++d) {
                             const bool has = findTrack(*song, parts[size_t(i)], d) >= 0;
                             const float lx = 1044 + d * 36;
-                            disc(lx, cy, 14, 14, has ? SDL_Color{255, 196, 40, 255} : SDL_Color{40, 40, 48, 255},
-                                 has ? SDL_Color{160, 96, 10, 255} : SDL_Color{26, 26, 32, 255}, 20);
+                            disc(lx, cy, 14, 14, has ? SDL_Color{255, 196, 40, 255} : SDL_Color{50, 45, 40, 255},
+                                 has ? SDL_Color{160, 96, 10, 255} : SDL_Color{32, 29, 26, 255}, 20);
                             auto l = body(15, has ? ink::marker : ink::faint);
                             l.align = Align::Center;
                             text(lx, cy - 9, letters[d], l);
@@ -4606,8 +4723,8 @@ int main(int argc, char **argv) {
                         row(cy, on, live, tr(difficultyName(d)), d);
                         for (int i = 0; i < 4; ++i)
                             star(1060 + i * 34, cy - (on ? 8 : 4), 13, float(i) * 7,
-                                 !live ? SDL_Color{40, 40, 48, 255}
-                                 : i <= d ? SDL_Color{255, 196, 40, 255} : SDL_Color{62, 62, 72, 255},
+                                 !live ? SDL_Color{50, 45, 40, 255}
+                                 : i <= d ? SDL_Color{255, 196, 40, 255} : SDL_Color{70, 64, 57, 255},
                                  {18, 18, 22, 255});
                         if (live)
                             if (const auto *best = scores.find(song->folder.filename().string(), selectedPart(), d))
@@ -4649,7 +4766,7 @@ int main(int argc, char **argv) {
                 dress(cues, screen == Screen::Shop ? &items[std::min(shopRow, items.size() - 1)] : nullptr);
                 stage::draw(cues);
                 rect(0, 0, W, H, {0, 0, 0, 110});
-                auto gold = SDL_Color{255, 196, 40, 255}, lockInk = SDL_Color{110, 110, 120, 255};
+                auto gold = SDL_Color{255, 196, 40, 255}, lockInk = SDL_Color{120, 111, 98, 255};
                 auto wrap = [&](float x, float y, float width, const std::string &textIn, float size, SDL_Color ink) {
                     std::istringstream words(textIn);
                     std::string line, w;
@@ -4675,7 +4792,7 @@ int main(int argc, char **argv) {
                     auto head = stencil(64, ink::chrome, {116, 122, 138, 255});
                     head.glow = alpha(ink::crt, .5f);
                     text(60, 28, tr(bandCareer ? "NEW BAND CAREER" : "NEW CAREER"), head);
-                    text(64, 118, tr("your band"), marker(26, {198, 200, 212, 255}, -2));
+                    text(64, 118, tr("your band"), marker(26, {189, 179, 160, 255}, -2));
                     auto name = stencil(52, {255, 196, 60, 255}, {206, 26, 20, 255});
                     name.glow = alpha(ink::blood, .8f), name.maxWidth = 1100;
                     text(64, 150, careerBand, name);
@@ -4717,7 +4834,7 @@ int main(int argc, char **argv) {
                     bandStyle.glow = alpha(ink::blood, .8f), bandStyle.maxWidth = 760;
                     text(56, 24, career.band, bandStyle);
                     text(60, 86, std::string(tr(bandCareer ? "BAND CAREER" : "CAREER")) + "  /  " + tr(diffNames[career.difficulty]),
-                         marker(24, {198, 200, 212, 255}, -1));
+                         marker(24, {189, 179, 160, 255}, -1));
                     cashLine();
                     {
                         int maxStars = 0;
@@ -4735,8 +4852,8 @@ int main(int argc, char **argv) {
                         const bool open = career.tierOpen(scores, tierAt);
                         // Venue card.
                         plate(50, 136, 500, 312);
-                        text(76, 156, tr("VENUE {} OF {}", tierAt + 1, tiers), marker(22, ink::marker, -1));
-                        auto vn = stencil(38, open ? ink::chrome : lockInk, open ? SDL_Color{116, 122, 138, 255} : lockInk);
+                        text(76, 156, tr("VENUE {} OF {}", tierAt + 1, tiers), marker(22, ink::acid, -1));
+                        auto vn = stencil(38, open ? ink::chrome : lockInk);
                         vn.maxWidth = 450;
                         text(76, 190, tr(venue.name), vn);
                         wrap(78, 246, 440, tr(venue.blurb), 18, open ? ink::white : lockInk);
@@ -4753,20 +4870,20 @@ int main(int argc, char **argv) {
                             const auto &tt = career.tiers[t];
                             const bool done = tOpen && (tt.songs.empty() ? career.beaten.count(tt.rival) > 0
                                                                          : career.cleared(scores, tt.songs.back()));
-                            const SDL_Color fill = done ? gold : tOpen ? ink::acid : SDL_Color{50, 50, 58, 255};
+                            const SDL_Color fill = done ? gold : tOpen ? ink::acid : SDL_Color{60, 55, 49, 255};
                             if (t == tierAt)
                                 glow(x, 490, 70, 70, alpha(fill, .5f));
                             disc(x, 490, t == tierAt ? 15 : 11, t == tierAt ? 15 : 11, fill, mix(fill, {0, 0, 0, 255}, .4f), 24);
                             if (t + 1 < tiers)
                                 thickLine(x + 16, 490, x + 440.f / std::max<size_t>(1, tiers - 1) - 16, 490, 3,
-                                          career.tierOpen(scores, t + 1) ? ink::acid : SDL_Color{50, 50, 58, 255});
+                                          career.tierOpen(scores, t + 1) ? ink::acid : SDL_Color{60, 55, 49, 255});
                         }
                         auto pipHint = body(16, ink::dim);
                         pipHint.align = Align::Center;
                         text(300, 516, tr("left / right to change venue"), pipHint);
                         // Setlist.
                         plate(590, 136, 640, 82.f + 74 * float(tier.songs.size() + (tier.rival >= 0 ? 1 : 0)));
-                        text(616, 154, tr("SETLIST"), marker(24, ink::marker, -1));
+                        text(616, 154, tr("SETLIST"), marker(24, ink::acid, -1));
                         const bool encoreOpen = career.encoreOpen(scores, tierAt);
                         for (size_t i = 0; i < tier.songs.size(); ++i) {
                             const auto &g = tier.songs[i];
@@ -4788,7 +4905,7 @@ int main(int argc, char **argv) {
                                 sticker(960, y + 32, 30, -8, encoreOpen ? SDL_Color{226, 32, 44, 255} : lockInk, tr("ENCORE"));
                             const int st = career.stars(scores, g);
                             for (int k = 0; k < 5; ++k)
-                                star(1062 + k * 32, y + 32, 12, 0, k < st ? gold : SDL_Color{55, 55, 64, 255}, {18, 18, 22, 255});
+                                star(1062 + k * 32, y + 32, 12, 0, k < st ? gold : SDL_Color{66, 60, 54, 255}, {18, 18, 22, 255});
                             if (encore && !encoreOpen && open) {
                                 auto why = body(14, lockInk);
                                 why.align = Align::Right;
@@ -4826,7 +4943,7 @@ int main(int argc, char **argv) {
                     auto head = stencil(64, ink::chrome, {116, 122, 138, 255});
                     head.glow = alpha(ink::crt, .5f);
                     text(60, 28, tr("SHOP"), head);
-                    text(64, 104, tr("looks for the stage"), marker(24, {198, 200, 212, 255}, -2));
+                    text(64, 104, tr("looks for the stage"), marker(24, {189, 179, 160, 255}, -2));
                     cashLine();
                     plate(50, 150, 600, 40.f + 40 * float(items.size()));
                     static const char *const kinds[3] = {"guitar", "jacket", "stage"};
@@ -4853,7 +4970,7 @@ int main(int argc, char **argv) {
                         text(620, y + 4, equipped ? tr("EQUIPPED") : owned ? tr("OWNED") : "$ " + grouped(it.price), pr);
                     }
                     const auto &sel = items[std::min(shopRow, items.size() - 1)];
-                    auto pv = marker(26, {198, 200, 212, 255}, -3);
+                    auto pv = marker(26, {189, 179, 160, 255}, -3);
                     pv.align = Align::Center;
                     text(940, 600, tr(sel.kind == career::Item::Stage ? "preview: fire columns in star power"
                                                                       : "preview on stage"),
@@ -4888,7 +5005,7 @@ int main(int argc, char **argv) {
                 auto head = stencil(64, ink::chrome, {116, 122, 138, 255});
                 head.glow = alpha(ink::crt, .5f);
                 text(60, 28, tr("BATTLE"), head);
-                text(64, 104, tr("rematch the rivals, or battle each other"), marker(24, {198, 200, 212, 255}, -2));
+                text(64, 104, tr("rematch the rivals, or battle each other"), marker(24, {189, 179, 160, 255}, -2));
                 const SDL_Color lockInk{110, 110, 120, 255};
                 plate(50, 140, 560, 24.f + 58 * float(rv.size() + 1));
                 for (size_t i = 0; i <= rv.size(); ++i) {
@@ -4951,7 +5068,7 @@ int main(int argc, char **argv) {
             } else if (screen == Screen::Library) {
                 wall(ui, ink::crt);
                 text(58, 24, tr(practiceMode ? "PRACTICE" : battleRun && multiplayer ? "BATTLE" : "QUICKPLAY"), stencil(74, ink::chrome, {116, 122, 138, 255}));
-                text(72, 110, tr("pick a track off the mixtape"), marker(26, {198, 200, 212, 255}, -3));
+                text(72, 110, tr("pick a track off the mixtape"), marker(26, {189, 179, 160, 255}, -3));
                 text(470, 118, "\\m/", marker(34, {150, 152, 166, 255}, -14));
                 if (!entries.empty()) {
                     // Current order, on a strip of tape like a label on the case.
@@ -4996,7 +5113,7 @@ int main(int argc, char **argv) {
                         if (best >= 0)
                             for (int i = 0; i < 5; ++i)
                                 star(cx + 190 + i * 20, cy - 16, 8, angle,
-                                     i < best ? SDL_Color{255, 196, 40, 255} : SDL_Color{96, 96, 104, 255},
+                                     i < best ? SDL_Color{255, 196, 40, 255} : SDL_Color{104, 96, 86, 255},
                                      {18, 18, 22, 255});
                         auto name = marker(30, ink::marker, angle);
                         name.maxWidth = best >= 0 ? 460 : 520;
@@ -5051,8 +5168,8 @@ int main(int argc, char **argv) {
                             for (int d = 0; d < 4; ++d) {
                                 const bool has = findTrack(*song, part, d) >= 0;
                                 const float lx = 1010 + d * 34;
-                                look::disc(lx + 12, py + 13, 14, 14, has ? SDL_Color{255, 196, 40, 255} : SDL_Color{40, 40, 48, 255},
-                                     has ? SDL_Color{160, 96, 10, 255} : SDL_Color{26, 26, 32, 255}, 20);
+                                look::disc(lx + 12, py + 13, 14, 14, has ? SDL_Color{255, 196, 40, 255} : SDL_Color{50, 45, 40, 255},
+                                     has ? SDL_Color{160, 96, 10, 255} : SDL_Color{32, 29, 26, 255}, 20);
                                 auto l = body(15, has ? ink::marker : ink::faint);
                                 l.align = Align::Center;
                                 text(lx + 12, py + 4, letters[d], l);
@@ -5123,25 +5240,26 @@ int main(int argc, char **argv) {
             } else if (screen == Screen::Settings) {
                 wall(ui, ink::crt);
                 text(58, 24, tr("OPTIONS"), stencil(78, ink::chrome, {116, 122, 138, 255}));
-                text(72, 118, tr(optionsPage < 0 ? "tune your rig" : optionPages[size_t(optionsPage)].first),
-                     marker(26, {198, 200, 212, 255}, -3));
-                plate(60, 166, 1160, 462);
-                // A plate row: LED, name on the left, value on the right.
+                text(72, 118, tr(optionsPage < 0 ? "liner notes" : optionPages[size_t(optionsPage)].first),
+                     marker(26, ink::acid, -3));
+                card(60, 166, 1160, 462);
+                rect(84, 180, 1112, 2, ink::marker);
+                // A card row: dot, name on the left, value on the right; the
+                // selected row is swiped with highlighter.
                 // `edge` is where the row ends: narrower beside the Customize preview.
                 float rowBand = 50; // the highlight's height, trimmed when rows sit closer
                 auto optionRow = [&](float y, bool on, const std::string &label, const std::string &value,
                                      const std::string &note, bool arrows, const std::string &glyph = "",
                                      float edge = 1200) {
-                    if (on) {
-                        rect(80, y + 15 - rowBand / 2, edge - 80, rowBand, {0, 0, 0, 120});
-                        glow(98, y + 14, 34, 34, alpha(ink::acid, .8f));
-                    }
-                    look::disc(98, y + 14, 6, 6, on ? ink::acid : SDL_Color{44, 46, 54, 255},
-                               on ? mix(ink::acid, SDL_Color{0, 0, 0, 255}, .45f) : SDL_Color{26, 26, 32, 255});
-                    text(126, y, label, body(26, on ? ink::white : SDL_Color{182, 186, 198, 255}));
+                    if (on)
+                        highlight(76, y + 15 - rowBand / 2, edge - 72, rowBand);
+                    else
+                        dashed(84, edge - 4, y + 15 + rowBand / 2 - 2);
+                    look::disc(98, y + 14, 5, 5, on ? ink::marker : ink::rule, on ? ink::marker : ink::rule, 16);
+                    text(126, y, label, body(25, on ? ink::marker : ink::pencil));
                     if (!note.empty())
-                        text(126 + measure(label, Face::Body, 26) + 24, y + 7, note, body(17, ink::faint));
-                    auto v = marker(28, on ? ink::acid : SDL_Color{214, 216, 226, 255}, -1);
+                        text(126 + measure(label, Face::Body, 25) + 24, y + 7, note, body(16, on ? ink::pencil : SDL_Color{111, 103, 91, 255}));
+                    auto v = marker(28, on ? ink::marker : ink::pencil, -1);
                     v.align = Align::Right;
                     // Arrows mark the values that left/right changes.
                     const float right = edge - (arrows ? 54 : 20);
@@ -5149,7 +5267,7 @@ int main(int argc, char **argv) {
                     if (!glyph.empty())
                         hintButton(right - measure(value, Face::Marker, 28) - 40, y - 1, glyph, "");
                     if (arrows) {
-                        auto arrow = body(22, on ? ink::acid : ink::faint);
+                        auto arrow = body(22, on ? ink::marker : ink::rule);
                         arrow.align = Align::Center;
                         text(right - measure(value, Face::Marker, 28) - 24, y, "<", arrow);
                         text(edge - 30, y, ">", arrow);
@@ -5226,12 +5344,11 @@ int main(int argc, char **argv) {
                 else if (remapping >= 0)
                     help = tr("Press the button or trigger for this fret. Minus cancels.");
                 // Help for the selected row, engraved along the bottom of the plate.
-                rect(84, 566, 1112, 1, {0, 0, 0, 150});
-                rect(84, 567, 1112, 1, {176, 180, 192, 42});
+                rect(84, 566, 1112, 2, ink::marker);
                 if (!message.empty())
-                    text(98, 578, message, marker(24, messageInk(), -1));
+                    text(98, 578, message, marker(24, message == goodNews ? SDL_Color{47, 122, 82, 255} : ink::blood, -1));
                 else {
-                    auto h = body(20, {206, 208, 218, 255});
+                    auto h = body(19, ink::pencil);
                     h.maxWidth = 1090;
                     text(98, 582, help, h);
                 }
@@ -5294,7 +5411,7 @@ int main(int argc, char **argv) {
             } else if (screen == Screen::Download && ftpRunning()) {
                 wall(ui, ink::crt);
                 text(58, 24, tr("FTP MODE"), stencil(78, ink::chrome, {116, 122, 138, 255}));
-                text(72, 118, tr("copy songs from a computer"), marker(26, {198, 200, 212, 255}, -3));
+                text(72, 118, tr("copy songs from a computer"), marker(26, {189, 179, 160, 255}, -3));
                 plate(60, 170, 1160, 440);
                 const auto &st = ftpStatus;
                 if (st.address.empty()) {
@@ -5326,7 +5443,7 @@ int main(int argc, char **argv) {
             } else if (screen == Screen::Download) {
                 wall(ui, ink::crt);
                 text(58, 24, tr("DOWNLOAD"), stencil(78, ink::chrome, {116, 122, 138, 255}));
-                text(72, 118, tr("charts from chorus encore"), marker(26, {198, 200, 212, 255}, -3));
+                text(72, 118, tr("charts from chorus encore"), marker(26, {189, 179, 160, 255}, -3));
                 // Search field.
                 rect(60, 160, 1160, 52, {0, 0, 0, 150});
                 rect(60, 211, 1160, 1, {176, 180, 192, 42});
@@ -5365,8 +5482,8 @@ int main(int argc, char **argv) {
                         rect(80, y - 6, 604, 54, {0, 0, 0, 120});
                         glow(98, y + 20, 34, 34, alpha(ink::acid, .8f));
                     }
-                    disc(98, y + 20, 6, 6, on ? ink::acid : SDL_Color{44, 46, 54, 255},
-                         on ? mix(ink::acid, SDL_Color{0, 0, 0, 255}, .45f) : SDL_Color{26, 26, 32, 255});
+                    disc(98, y + 20, 6, 6, on ? ink::acid : SDL_Color{56, 51, 45, 255},
+                         on ? mix(ink::acid, SDL_Color{0, 0, 0, 255}, .45f) : SDL_Color{32, 29, 26, 255});
                     auto name = body(22, have ? ink::dim : on ? ink::white : SDL_Color{200, 204, 214, 255});
                     name.maxWidth = 420;
                     text(122, y, c.name, name);
@@ -5539,7 +5656,7 @@ int main(int argc, char **argv) {
                 if (calibratingVideo && !done)
                     highway(calibrationSong, *calibrationSession, settings, time - settings.videoMs / 1000, frets, ui);
                 text(46, 24, tr("CALIBRATE"), stencil(56, ink::chrome, {116, 122, 138, 255}));
-                text(52, 92, tr(calibratingVideo ? "visual offset" : "audio offset"), marker(24, {198, 200, 212, 255}, -3));
+                text(52, 92, tr(calibratingVideo ? "visual offset" : "audio offset"), marker(24, {189, 179, 160, 255}, -3));
                 // Taps panel, where the score plate sits in a song.
                 plate(38, 158, 252, 330);
                 text(64, 184, tr("TAPS"), stencil(22, ink::steel, {80, 84, 96, 255}));
@@ -5932,7 +6049,7 @@ int main(int argc, char **argv) {
                         text(640, y0 - 12, "VS", vs);
                     } else {
                         const bool red = bm < Session::meterRed;
-                        rect(x0, y0 - 6, bw, 14, {40, 40, 48, 255});
+                        rect(x0, y0 - 6, bw, 14, {50, 45, 40, 255});
                         rect(x0, y0 - 6, bw * float(MultiSession::bandFloor), 14, {120, 20, 20, 255});
                         rect(x0, y0 - 6, bw * bm, 14, red ? ink::blood : bm > Session::meterGreen ? ink::acid : SDL_Color{255, 196, 40, 255});
                         text(x0, y0 - 28, bandLabel + "  /  " + tr("BAND METER"), nm);
@@ -5953,7 +6070,7 @@ int main(int argc, char **argv) {
                     auto big = stencil(70, {255, 255, 255, Uint8(255 * a)}, alpha(rc, a));
                     big.align = Align::Center, big.glow = alpha(rc, .8f * a);
                     text(640, 478, rv.name, big);
-                    auto ti = marker(26, alpha({198, 200, 212, 255}, a), -1);
+                    auto ti = marker(26, alpha({189, 179, 160, 255}, a), -1);
                     ti.align = Align::Center;
                     text(640, 556, tr(rv.title), ti);
                     auto q = body(20, alpha(ink::white, a));
@@ -5968,7 +6085,7 @@ int main(int argc, char **argv) {
                     auto s = stencil(150 * pop, ink::chrome, {150, 40, 40, 255});
                     s.align = Align::Center, s.glow = alpha(ink::blood, .85f), s.glowSpread = 1.25f;
                     text(640, 232 - 150 * (pop - 1) * .5f, std::to_string(std::max(1, int(std::ceil(left)))), s);
-                    auto ready = marker(30, {206, 208, 218, 255}, -3);
+                    auto ready = marker(30, {189, 179, 160, 255}, -3);
                     ready.align = Align::Center;
                     if (!stageOnly)
                         text(640, 430, tr("get ready"), ready);
@@ -5995,7 +6112,7 @@ int main(int argc, char **argv) {
                         // The band's stars: everyone's average, rounded down.
                         const SDL_Color gold{255, 196, 40, 255};
                         for (int k = 0; k < 5; ++k)
-                            star(560 + k * 40, 150, 16, 0, k < bandStarsNow ? gold : SDL_Color{55, 55, 64, 255}, {18, 18, 22, 255});
+                            star(560 + k * 40, 150, 16, 0, k < bandStarsNow ? gold : SDL_Color{66, 60, 54, 255}, {18, 18, 22, 255});
                         subtitle = tr("band stars: the average of everyone's");
                     }
                     if (screen == Screen::Results && !subtitle.empty()) {
@@ -6022,7 +6139,7 @@ int main(int argc, char **argv) {
                             text(cx, 568, grouped(int(p.score)), sc);
                             for (int k = 0; k < 5; ++k)
                                 star(cx - 60 + k * 30, 626, 10, 0,
-                                     k < seatStars[i] ? SDL_Color{255, 196, 40, 255} : SDL_Color{55, 55, 64, 255}, {18, 18, 22, 255});
+                                     k < seatStars[i] ? SDL_Color{255, 196, 40, 255} : SDL_Color{66, 60, 54, 255}, {18, 18, 22, 255});
                         }
                     } else if (screen == Screen::Results) {
                         const auto board = multi->standings();
@@ -6051,7 +6168,7 @@ int main(int argc, char **argv) {
                             if (multiMode == MultiMode::Band || multiMode == MultiMode::BandDuel)
                                 for (int k = 0; k < 5; ++k)
                                     star(560 + k * 28, y + 74, 10, 0,
-                                         k < seatStars[row.player] ? SDL_Color{255, 196, 40, 255} : SDL_Color{55, 55, 64, 255},
+                                         k < seatStars[row.player] ? SDL_Color{255, 196, 40, 255} : SDL_Color{66, 60, 54, 255},
                                          {18, 18, 22, 255});
                         }
                     }
@@ -6161,7 +6278,7 @@ int main(int argc, char **argv) {
                         auto big = stencil(64, {255, 255, 255, Uint8(255 * a)}, alpha(rc, a));
                         big.align = Align::Center, big.glow = alpha(rc, .8f * a);
                         text(640, 262, rv.name, big);
-                        auto ti = marker(26, alpha({198, 200, 212, 255}, a), -1);
+                        auto ti = marker(26, alpha({189, 179, 160, 255}, a), -1);
                         ti.align = Align::Center;
                         text(640, 336, tr(rv.title), ti);
                         auto q = body(20, alpha(ink::white, a));
@@ -6351,7 +6468,7 @@ int main(int argc, char **argv) {
                     auto s = stencil(150 * pop, ink::chrome, {150, 40, 40, 255});
                     s.align = Align::Center, s.glow = alpha(ink::blood, .85f), s.glowSpread = 1.25f;
                     text(640, 232 - 150 * (pop - 1) * .5f, std::to_string(int(std::ceil(left))), s);
-                    auto ready = marker(30, {206, 208, 218, 255}, -3);
+                    auto ready = marker(30, {189, 179, 160, 255}, -3);
                     ready.align = Align::Center;
                     text(640, 430, tr("get ready"), ready);
                 }
@@ -6398,14 +6515,14 @@ int main(int argc, char **argv) {
                     auto s = stencil(150 * pop, ink::chrome, {150, 40, 40, 255});
                     s.align = Align::Center, s.glow = alpha(ink::blood, .85f), s.glowSpread = 1.25f;
                     text(640, 232 - 150 * (pop - 1) * .5f, std::to_string(std::max(1, int(std::ceil(left)))), s);
-                    auto ready = marker(30, {206, 208, 218, 255}, -3);
+                    auto ready = marker(30, {189, 179, 160, 255}, -3);
                     ready.align = Align::Center;
                     text(640, 430, tr("get ready"), ready);
                 }
                 if (screen == Screen::Paused || screen == Screen::Results) {
                     rect(0, 0, W, H, {5, 5, 8, 238});
                     auto heading = stencil(96, ink::chrome, {116, 122, 138, 255});
-                    heading.align = Align::Center, heading.glow = alpha(ink::blood, .8f), heading.glowSpread = 1.2f;
+                    heading.align = Align::Center, heading.glow = {0, 0, 0, 200}, heading.glowSpread = 1.2f;
                     const bool failed = session->failed;
                     if (failed)
                         heading.glow = alpha(ink::blood, .95f);
@@ -6422,7 +6539,7 @@ int main(int argc, char **argv) {
                         rankStyle.align = Align::Center;
                         rankStyle.glow = alpha(failed ? ink::blood : ink::crt, .8f), rankStyle.glowSpread = 1.25f;
                         text(354, 206, rank, rankStyle);
-                        auto played = marker(24, {198, 200, 212, 255}, -2);
+                        auto played = marker(24, {189, 179, 160, 255}, -2);
                         played.align = Align::Center;
                         text(354, 400, tr(session->track->instrument) + "  /  " + tr(difficultyName(session->track->difficulty)),
                              played);
@@ -6498,7 +6615,7 @@ int main(int argc, char **argv) {
                             items.push_back(offsetTipApplied ? tr("TIMING FIXED")
                                                              : tr("FIX TIMING ({} MS)", (offsetTip > 0 ? "+" : "") +
                                                                                             std::to_string(offsetTip)));
-                        menu(354, 478, offsetTip ? 52 : 62, items, resultRow, ui, 400, 30,
+                        menu(354, offsetTip ? 488 : 500, offsetTip ? 44 : 56, items, resultRow, ui, 400, offsetTip ? 27 : 30,
                              offsetTip ? std::vector<bool>{true, true, true, !offsetTipApplied} : std::vector<bool>{});
                         if (offsetTip) {
                             auto why = body(17, ink::dim);
@@ -6537,7 +6654,7 @@ int main(int argc, char **argv) {
                                 name.maxWidth = colW * .46f;
                                 text(x, y, rs[i].name, name);
                                 const float bx = x + colW * .48f, bw = colW * .32f;
-                                rect(bx, y + 7, bw, 8, {40, 40, 48, 255});
+                                rect(bx, y + 7, bw, 8, {50, 45, 40, 255});
                                 rect(bx, y + 7, bw * float(pct) / 100, 8, c);
                                 auto p = body(16, c);
                                 p.align = Align::Right;
@@ -6718,9 +6835,51 @@ int main(int argc, char **argv) {
                 }
                 if (o == "duel" && session && frames > 0)
                     session->meter = .7;
+                // Mixtape restyle, more screens for screenshots: library, options
+                // (SWITCH_HERO_PAGE=n), select, sections, lobby, pause, results.
+                if (frames == 0 && (screen == Screen::Main || screen == Screen::Language) && !entries.empty()) {
+                    const bool needSong = o == "select" || o == "sections" || o == "lobby" || o == "pause" || o == "results";
+                    if (needSong) {
+                        size_t pick = 0;
+                        if (const char *want = std::getenv("SWITCH_HERO_SONG"))
+                            for (size_t i = 0; i < entries.size(); ++i)
+                                if (entries[i].name.find(want) != std::string::npos)
+                                    pick = i;
+                        selected = pick;
+                        song = std::make_unique<Song>(loadSong(entries[pick].folder));
+                        trackIndex = size_t(std::max(0, findTrack(*song, "Guitar", nearestDifficulty(*song, "Guitar", 2))));
+                    }
+                    if (o == "library")
+                        practiceMode = false, multiplayer = false, screen = Screen::Library;
+                    else if (o == "options")
+                        optionsReturn = Screen::Main,
+                        optionsPage = std::getenv("SWITCH_HERO_PAGE") ? std::atoi(std::getenv("SWITCH_HERO_PAGE")) : -1,
+                        screen = Screen::Settings;
+                    else if (o == "select")
+                        openSelect(false);
+                    else if (o == "sections") {
+                        practiceMode = true;
+                        openSections();
+                        sectionRow = 2;
+                    } else if (o == "lobby") {
+                        multiplayer = true;
+                        openLobby();
+                    } else if (o == "pause" || o == "results") {
+                        start();
+                        restartClock();
+                        screen = Screen::Playing;
+                    }
+                }
+                if (frames == 50 && (o == "pause" || o == "results") && session) {
+                    frozen = audio.position() - song->offset;
+                    audio.pause(true);
+                    screen = o == "pause" ? Screen::Paused : Screen::Results;
+                }
                 if (frames == 0 && o == "menu")
-                    screen = Screen::Main, mainRow = std::getenv("SWITCH_HERO_ROW") ? std::atoi(std::getenv("SWITCH_HERO_ROW")) : 1;
-                else if (frames == 0 && (screen == Screen::Main || screen == Screen::Language)) {
+                    screen = Screen::Main, mainRow = std::getenv("SWITCH_HERO_ROW") ? std::atoi(std::getenv("SWITCH_HERO_ROW")) : 1,
+                    topRow = playRow = std::clamp(mainRow, 0, 4), playMenu = std::getenv("SWITCH_HERO_PLAY") != nullptr;
+                else if (frames == 0 && (screen == Screen::Main || screen == Screen::Language) && o != "library" &&
+                         o != "options" && o != "select" && o != "sections" && o != "lobby" && o != "pause" && o != "results") {
                     if (o == "setup") {
                         careerSetup = std::getenv("SWITCH_HERO_ROW") ? std::atoi(std::getenv("SWITCH_HERO_ROW")) : 2, careerBand = career::bandName(careerSeed);
                     } else {

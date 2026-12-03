@@ -19,9 +19,9 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 ROOT = Path(__file__).resolve().parent.parent / "assets" / "fonts"
 FONTS = [
-    ("BlackOpsOne-Regular.ttf", "stencil.font", 72),
+    ("ArchivoBlack-Regular.ttf", "stencil.font", 72),
     ("PermanentMarker-Regular.ttf", "marker.font", 56),
-    ("RussoOne-Regular.ttf", "body.font", 40),
+    ("DMMono-Medium.ttf", "body.font", 40),
 ]
 FIRST, LAST = 32, 255  # printable ASCII and Latin-1, for Portuguese accents
 ATLAS_W = 1024
