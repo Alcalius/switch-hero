@@ -1498,12 +1498,17 @@ void tape(float cx, float cy, float w, float h, float angleDeg, float shade) {
     blitRotated(tapeTex, cx, cy, w, h, angleDeg, {v, v, v, 255});
 }
 void plate(float x, float y, float w, float h) {
-    rect(x + 4, y + 10, w, h, {0, 0, 0, 110});
-    blit(metalTex, x, y, w, h);
-    rect(x, y, w, 1, {68, 62, 54, 255});
-    rect(x, y + h - 1, w, 1, {68, 62, 54, 255});
-    rect(x, y, 1, h, {68, 62, 54, 255});
-    rect(x + w - 1, y, 1, h, {68, 62, 54, 255});
+    // A dark cassette-shell panel, the same plastic as the main menu's tape:
+    // warm brown-black, lit along the top edge, with a faint cream inlay line.
+    rect(x + 8, y + 16, w, h, {0, 0, 0, 120});
+    rect(x, y, w, h, {43, 39, 35, 255});
+    rect(x, y, w, 2, {66, 60, 53, 255});
+    rect(x, y + h - 2, w, 2, {22, 20, 18, 255});
+    const SDL_Color inlay{239, 230, 210, 28};
+    rect(x + 10, y + 10, w - 20, 1, inlay);
+    rect(x + 10, y + h - 11, w - 20, 1, inlay);
+    rect(x + 10, y + 10, 1, h - 20, inlay);
+    rect(x + w - 11, y + 10, 1, h - 20, inlay);
 }
 void card(float x, float y, float w, float h, SDL_Color paper) {
     rect(x + 6, y + 14, w, h, {0, 0, 0, 120});

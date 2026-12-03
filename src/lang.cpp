@@ -23,6 +23,24 @@ const std::tuple<const char *, const char *, const char *> translationTable[] = 
     {"DOWNLOAD SONGS", "BAIXAR MÚSICAS", "DESCARGAR CANCIONES"},
     {"OPTIONS", "OPÇÕES", "OPCIONES"},
     {"QUIT", "SAIR", "SALIR"},
+    // Welcome guide and menu music
+    {"WELCOME", "BEM-VINDO", "BIENVENIDO"},
+    {"to the mixtape", "à mixtape", "a la mixtape"},
+    {"three quick steps before your first gig. Skip any of them.", "três passos rápidos antes do primeiro show. Pule qualquer um.", "tres pasos rápidos antes de tu primera tocada. Sáltate los que quieras."},
+    {"Get songs", "Pegue músicas", "Consigue canciones"},
+    {"Switch Hero plays Clone Hero song folders. Download charts here from Chorus Encore, or copy folders to switch/switch-hero/songs on your SD card.", "O Switch Hero toca pastas de músicas do Clone Hero. Baixe charts do Chorus Encore aqui, ou copie pastas para switch/switch-hero/songs no cartão SD.", "Switch Hero toca carpetas de canciones de Clone Hero. Descarga charts de Chorus Encore aquí, o copia carpetas a switch/switch-hero/songs en tu SD."},
+    {"Sync your TV", "Sincronize a TV", "Sincroniza tu TV"},
+    {"Every TV adds a little delay. Tap along to a click once, so notes land right when you hear them. It takes a minute.", "Toda TV tem um pequeno atraso. Toque junto com um clique uma vez, para as notas caírem quando você ouve. Leva um minuto.", "Toda TV agrega un pequeño retraso. Sigue un clic una vez para que las notas caigan justo cuando las oyes. Toma un minuto."},
+    {"Play", "Jogue", "A tocar"},
+    {"Hold the frets and strum as notes cross the line. Star phrases fill star power: tilt or press its button to double your points.", "Segure os trastes e palhete quando as notas cruzarem a linha. Frases estrela enchem o star power: incline ou aperte o botão para dobrar os pontos.", "Mantén los trastes y rasguea cuando las notas crucen la línea. Las frases estrella llenan el star power: inclina o pulsa su botón para duplicar puntos."},
+    {"you have {} songs", "você tem {} músicas", "tienes {} canciones"},
+    {"the career needs {}", "a carreira precisa de {}", "la carrera necesita {}"},
+    {"not calibrated yet", "ainda não calibrado", "aún sin calibrar"},
+    {"audio offset: {} ms", "ajuste de áudio: {} ms", "ajuste de audio: {} ms"},
+    {"redo any step in Options", "refaça em Opções", "repítelo en Opciones"},
+    {"SKIP", "PULAR", "SALTAR"},
+    {"Menu music", "Música do menu", "Música del menú"},
+    {"A quiet loop behind the menus. It steps aside for song previews.", "Um loop tranquilo nos menus. Ele some durante as prévias das músicas.", "Un loop tranquilo en los menús. Se aparta durante las vistas previas."},
     // Multiplayer page and duel
     {"VERSUS", "VERSUS", "VERSUS"},
     {"KNOCKOUT", "ELIMINAÇÃO", "ELIMINACIÓN"},
@@ -464,6 +482,7 @@ const std::tuple<const char *, const char *, const char *> translationTable[] = 
     {"Easy", "Fácil", "Fácil"},
     {"Medium", "Médio", "Medio"},
     {"Hard", "Difícil", "Difícil"},
+    {"Expert", "Expert", "Experto"},
 
     // Song setup
     {"SELECT INSTRUMENT", "ESCOLHA O INSTRUMENTO", "SELECCIONA EL INSTRUMENTO"},
@@ -619,7 +638,7 @@ const std::tuple<const char *, const char *, const char *> translationTable[] = 
     {"Shows the words over the highway as they are sung, for songs that have them.", "Mostra a letra sobre a pista enquanto é cantada, nas músicas que têm.", "Muestra la letra sobre la pista mientras se canta, en las canciones que la tienen."},
     {"Minus", "Menos", "Menos"},
     {"Open notes", "Notas abertas", "Notas abiertas"},
-    {"Press the button for star power. Plus cancels.", "Aperte o botão para o star power. Mais cancela.", "Pulsa el botón para el poder estrella. Más cancela."},
+    {"Press the button for star power. Plus cancels.", "Aperte o botão para o star power. + cancela.", "Pulsa el botón para el poder estrella. + cancela."},
     {"Swapped: {} is now on {}", "Trocados: {} agora está em {}", "Intercambiados: {} ahora está en {}"},
     {"That button cannot go there", "Esse botão não pode ir aí", "Ese botón no puede ir ahí"},
     {"Press A, then the button or trigger to use.", "Aperte A e depois o botão ou gatilho que quer usar.", "Pulsa A y después el botón o gatillo que quieras usar."},
@@ -728,8 +747,8 @@ const std::tuple<const char *, const char *, const char *> translationTable[] = 
     {"danger!", "perigo!", "¡peligro!"},
     {"get ready", "prepare-se", "prepárate"},
     {"{} NOTE STREAK!", "SEQUÊNCIA DE {} NOTAS!", "¡RACHA DE {} NOTAS!"},
-    {"Plus pause    strum with no frets for open notes    {} star power", "Mais pausa    palhete sem trastes para notas abertas    {} star power", "Más pausa    rasguea sin trastes para notas abiertas    {} poder estrella"},
-    {"Plus pause    any fret hits open notes    {} star power", "Mais pausa    qualquer traste toca notas abertas    {} star power", "Más pausa    cualquier traste toca notas abiertas    {} poder estrella"},
+    {"Plus pause    strum with no frets for open notes    {} star power", "+ pausa    palhete sem trastes para notas abertas    {} star power", "+ pausa    rasguea sin trastes para notas abiertas    {} poder estrella"},
+    {"Plus pause    any fret hits open notes    {} star power", "+ pausa    qualquer traste toca notas abertas    {} star power", "+ pausa    cualquier traste toca notas abiertas    {} poder estrella"},
 
     // Practice, solos and sections
     {"PRACTICE", "PRÁTICA", "PRÁCTICA"},

@@ -114,6 +114,8 @@ struct Settings {
     int hitWindow = 1;          // 0 strict, 1 normal, 2 lenient
     // Volumes run 0 to 10.
     int musicVolume = 10, sfxVolume = 8;
+    int menuMusic = 6; // the menus' background loop, 0 (off) to 10
+    bool welcomed = false; // the first-run guide has been seen
     // The last part and difficulty played, so the next song opens on them, and
     // the folder of the last song, so the list opens where it was left.
     int part = 0, difficulty = 3;
@@ -179,6 +181,10 @@ struct Settings {
                 musicVolume = whole(v, 0, 10);
             if (k == "sfx_volume")
                 sfxVolume = whole(v, 0, 10);
+            if (k == "menu_music")
+                menuMusic = whole(v, 0, 10);
+            if (k == "welcomed")
+                welcomed = v != 0;
             if (k == "audio_ms")
                 audioMs = std::clamp(v, -500.0, 500.0);
             if (k == "video_ms")
@@ -222,7 +228,7 @@ struct Settings {
           << "\ndifficulty " << difficulty << "\nlefty " << lefty << "\ntiming_overlay " << timingOverlay
           << "\nfilm_grain " << filmGrain << "\nstage " << stage
           << "\nsort_mode " << sortMode << "\nhit_window " << hitWindow << "\nmusic_volume " << musicVolume
-          << "\nsfx_volume " << sfxVolume << "\nhighway " << highway << "\npalette " << palette << "\nrumble " << rumble
+          << "\nsfx_volume " << sfxVolume << "\nmenu_music " << menuMusic << "\nwelcomed " << welcomed << "\nhighway " << highway << "\npalette " << palette << "\nrumble " << rumble
           << "\nhit_ratings " << hitRatings << "\nbackground_video " << backgroundVideo << "\nlyrics " << lyrics << '\n';
         if (language >= 0)
             f << "language " << language << '\n';
@@ -1312,7 +1318,7 @@ void menu(float cx, float y, float spacing, const std::vector<std::string> &item
 
 // The options screens: a short list of categories, each opening its own page,
 // so every setting sits under a name that says what it is for.
-enum class Opt { Mode, NoFail, HitWindow, Speed, Lefty, TimingOverlay, FilmGrain, Music, Effects, CalibrateAudio, AudioOffset, CalibrateVideo, VideoOffset, Fret, Test, Reset, Language, Highway, Palette, Rumble, HitRatings, BackgroundVideo, Lyrics, Stage };
+enum class Opt { Mode, NoFail, HitWindow, Speed, Lefty, TimingOverlay, FilmGrain, Music, Effects, MenuMusic, CalibrateAudio, AudioOffset, CalibrateVideo, VideoOffset, Fret, Test, Reset, Language, Highway, Palette, Rumble, HitRatings, BackgroundVideo, Lyrics, Stage };
 struct OptionRow {
     Opt id;
     int fret = 0;
@@ -1371,6 +1377,9 @@ std::vector<OptionRow> optionRows(int page, const Settings &s, bool confirmReset
         rows.push_back({Opt::Effects, 0, tr("Sound effects volume"),
                         meter(s.sfxVolume) + "  " + std::to_string(s.sfxVolume * 10) + "%",
                         tr("Menu sounds, the count-in, misses and star power."), true});
+        rows.push_back({Opt::MenuMusic, 0, tr("Menu music"),
+                        s.menuMusic ? meter(s.menuMusic) + "  " + std::to_string(s.menuMusic * 10) + "%" : std::string(tr("OFF")),
+                        tr("A quiet loop behind the menus. It steps aside for song previews."), true});
     } else if (page == 2) {
         rows.push_back({Opt::CalibrateAudio, 0, tr("Calibrate audio"), tr("TO START"),
                         tr("Do this first. Tap along to a click track by ear to measure your audio delay."), false, a});
@@ -1828,9 +1837,12 @@ int main(int argc, char **argv) {
             settings.backgroundVideo = true;
         Audio audio;
         audio.start(); // interface sounds work from the song list onward
-        enum class Screen { Language, Main, Library, Select, Playing, Paused, Countdown, Results, Settings, Calibrate, Download, Sections, Lobby, Career, Shop, Battle };
+        enum class Screen { Language, Main, Library, Select, Playing, Paused, Countdown, Results, Settings, Calibrate, Download, Sections, Lobby, Career, Shop, Battle, Welcome };
         // The first start asks for a language before anything else.
-        Screen screen = settings.language < 0 ? Screen::Language : Screen::Main;
+        // A first start picks a language, then sees the welcome guide once.
+        const bool openerSet = std::getenv("SWITCH_HERO_OPEN") && std::string(std::getenv("SWITCH_HERO_OPEN")) != "welcome";
+        Screen screen = settings.language < 0 ? Screen::Language : !settings.welcomed && !openerSet ? Screen::Welcome : Screen::Main;
+        int welcomeRow = 0;
         int languageRow = int(lang::current());
         std::string callout;
         double calloutAt = -1;
@@ -3067,7 +3079,40 @@ int main(int argc, char **argv) {
                         SDL_Log("Switch Hero: %s", e.what());
                     }
                     audio.playSfx(Sfx::Select, .7f);
+                    screen = settings.welcomed ? Screen::Main : Screen::Welcome;
+                }
+            } else if (screen == Screen::Welcome) {
+                // Three steps: get songs, calibrate, play. Any of them can be skipped.
+                if (left || right || up || down) {
+                    welcomeRow = (welcomeRow + 3 + (right || down ? 1 : -1)) % 3;
+                    audio.playSfx(Sfx::Move);
+                }
+                auto seen = [&]() {
+                    settings.welcomed = true;
+                    try {
+                        settings.save(config);
+                    } catch (const std::exception &e) {
+                        SDL_Log("Switch Hero: %s", e.what());
+                    }
+                };
+                if (back || press(6) || key(SDL_SCANCODE_SPACE)) {
+                    seen();
+                    audio.playSfx(Sfx::Back);
+                    message.clear();
                     screen = Screen::Main;
+                } else if (accept) {
+                    seen();
+                    if (welcomeRow == 0) {
+                        openDownloads();
+                    } else if (welcomeRow == 1) {
+                        // Straight to the sync page; backing out comes back here.
+                        openOptions();
+                        optionsTop = optionsPage = 2, settingRow = 0;
+                    } else {
+                        audio.playSfx(Sfx::Select, .7f);
+                        message.clear();
+                        screen = Screen::Main, playMenu = true, playRow = 2;
+                    }
                 }
             } else if (screen == Screen::Main && multiMenu) {
                 if (up || down) {
@@ -4143,6 +4188,9 @@ int main(int argc, char **argv) {
                     case Opt::Effects:
                         settings.sfxVolume = std::clamp(settings.sfxVolume + delta, 0, 10);
                         break;
+                    case Opt::MenuMusic:
+                        settings.menuMusic = std::clamp(settings.menuMusic + delta, 0, 10);
+                        break;
                     case Opt::AudioOffset:
                         settings.audioMs = std::clamp(settings.audioMs + delta * 5, -500.0, 500.0);
                         break;
@@ -4837,6 +4885,10 @@ int main(int argc, char **argv) {
             // settles, fades in, and fades out again before looping, so browsing
             // quickly never stutters audio on and off.
             audio.setVolumes(settings.musicVolume / 10.0f, settings.sfxVolume / 10.0f);
+            // The menu loop plays everywhere but a song and its calibration.
+            audio.setMenuMusic(settings.menuMusic / 10.0f,
+                               screen != Screen::Playing && screen != Screen::Paused && screen != Screen::Countdown &&
+                                   screen != Screen::Results && screen != Screen::Calibrate);
             if (screen == Screen::Library || screen == Screen::Select) {
                 const std::string folder = song ? song->folder.string() : std::string();
                 if (previewActive && previewFolder != folder) {
@@ -5000,6 +5052,68 @@ int main(int argc, char **argv) {
                 sub.align = Align::Center;
                 text(640, 600, tr("you can change it later in options"), sub);
                 hints({{glyphAccept, tr("SELECT")}});
+            } else if (screen == Screen::Welcome) {
+                wall(ui, ink::crt);
+                text(90, 40, tr("WELCOME"), stencil(76, ink::paper));
+                text(90 + measure(tr("WELCOME"), Face::Stencil, 76) + 24, 78, tr("to the mixtape"), marker(28, ink::acid, -5));
+                text(94, 136, tr("three quick steps before your first gig. Skip any of them."), body(17, ink::dim));
+                const int playable = int(std::count_if(entries.begin(), entries.end(), [](const auto &e) { return e.error.empty(); }));
+                struct Step {
+                    const char *title, *blurb, *action;
+                };
+                static const Step steps[3] = {
+                    {"Get songs",
+                     "Switch Hero plays Clone Hero song folders. Download charts here from Chorus Encore, or copy folders to switch/switch-hero/songs on your SD card.",
+                     "DOWNLOAD SONGS"},
+                    {"Sync your TV",
+                     "Every TV adds a little delay. Tap along to a click once, so notes land right when you hear them. It takes a minute.",
+                     "CALIBRATE"},
+                    {"Play",
+                     "Hold the frets and strum as notes cross the line. Star phrases fill star power: tilt or press its button to double your points.",
+                     "QUICKPLAY"},
+                };
+                const float cw = 340, gap = 30, x0 = 640 - (cw * 3 + gap * 2) / 2;
+                for (int i = 0; i < 3; ++i) {
+                    const bool on = i == welcomeRow;
+                    const float x = x0 + float(i) * (cw + gap), y = on ? 186 : 200, h = 370;
+                    card(x, y, cw, h, on ? ink::paperLight : ink::paper);
+                    if (on)
+                        rect(x + cw / 2 - 60, y - 12, 120, 26, alpha(ink::acid, .85f));
+                    char head[16];
+                    std::snprintf(head, sizeof head, "TRACK %02d", i + 1);
+                    text(x + 28, y + 30, head, body(13, ink::faint));
+                    auto t = marker(40, ink::marker, -2);
+                    t.size = fitSize(tr(steps[i].title), t, cw - 56);
+                    text(x + 28, y + 52 + (40 - t.size) / 2, tr(steps[i].title), t);
+                    wrapText(x + 30, y + 118, cw - 60, tr(steps[i].blurb), 15, ink::pencil);
+                    dashed(x + 24, x + cw - 24, y + h - 114);
+                    // Where the player stands on this step.
+                    std::string status;
+                    SDL_Color statusInk = ink::pencil;
+                    if (i == 0) {
+                        status = tr("you have {} songs", playable);
+                        statusInk = playable >= career::minimumSongs ? SDL_Color{48, 120, 80, 255} : ink::blood;
+                    } else if (i == 1) {
+                        status = settings.audioMs == 0 ? std::string(tr("not calibrated yet"))
+                                                       : tr("audio offset: {} ms", int(settings.audioMs));
+                        statusInk = settings.audioMs == 0 ? ink::blood : SDL_Color{48, 120, 80, 255};
+                    } else
+                        status = tr("redo any step in Options");
+                    auto st = marker(19, statusInk, -1);
+                    st.maxWidth = cw - 60;
+                    text(x + 30, y + h - 102, status, st);
+                    if (i == 0)
+                        text(x + 30, y + h - 72, tr("the career needs {}", career::minimumSongs), body(13, ink::faint));
+                    if (on) {
+                        auto a = stencil(15, ink::marker);
+                        a.outlineWidth = 0, a.align = Align::Right;
+                        highlight(x + 14, y + h - 40, cw - 28, 30, alpha(ink::acid, .85f));
+                        text(x + cw - 30, y + h - 34, std::string("A  ") + tr(steps[i].action), a);
+                    }
+                }
+                if (!message.empty())
+                    text(92, 620, message, marker(22, messageInk(), -1));
+                hints({{glyphAccept, tr("SELECT")}, {"<>", tr("CHOOSE")}, {glyphBack, tr("SKIP")}}, 58, 680);
             } else if (screen == Screen::Main) {
                 wall(ui, ink::crt);
                 const SDL_Color yellow = ink::acid;
@@ -5171,16 +5285,14 @@ int main(int argc, char **argv) {
                     const bool inLoop = practiceStep == 1 && k >= practiceFirst && k <= sectionRow;
                     if (inLoop)
                         rect(620, y - 8, 580, 46, alpha(ink::acid, .12f));
-                    if (on) {
-                        rect(620, y - 8, 580, 46, {0, 0, 0, 120});
-                        glow(640, y + 14, 34, 34, alpha(ink::acid, .8f));
-                    }
-                    disc(640, y + 14, 6, 6, on || inLoop ? ink::acid : SDL_Color{56, 51, 45, 255},
-                         on || inLoop ? mix(ink::acid, SDL_Color{0, 0, 0, 255}, .45f) : SDL_Color{32, 29, 26, 255});
-                    auto name = body(22, on ? ink::white : SDL_Color{200, 204, 214, 255});
+                    if (on) // the highlighter, as on every other list
+                        highlight(616, y - 8, 588, 46, alpha(ink::acid, .92f));
+                    disc(640, y + 14, 6, 6, on ? ink::marker : inLoop ? ink::acid : SDL_Color{56, 51, 45, 255},
+                         on ? ink::marker : inLoop ? mix(ink::acid, SDL_Color{0, 0, 0, 255}, .45f) : SDL_Color{32, 29, 26, 255});
+                    auto name = body(22, on ? ink::marker : SDL_Color{214, 205, 186, 255});
                     name.maxWidth = 400;
                     text(664, y, sectionName(practiceList[k].name), name);
-                    auto at = body(16, ink::dim);
+                    auto at = body(16, on ? ink::marker : ink::dim);
                     at.align = Align::Right;
                     text(1190, y + 4, timeText(practiceList[k].time), at);
                     if (practiceStep == 1 && k == practiceFirst) {
@@ -6012,8 +6124,9 @@ int main(int argc, char **argv) {
                         rect(64, y - 4, 5, 54, rc);
                     }
                     auto nm = stencil(26, open ? ink::chrome : lockInk, open ? rc : lockInk);
-                    nm.maxWidth = 330;
-                    text(86, y, isPvp ? std::string(tr("PLAYER VS PLAYER")) : std::string(who.name), nm);
+                    const std::string label = isPvp ? std::string(tr("PLAYER VS PLAYER")) : std::string(who.name);
+                    nm.size = fitSize(label, nm, 330);
+                    text(86, y + (26 - nm.size) / 2, label, nm);
                     auto ti = body(15, open ? ink::dim : SDL_Color{80, 80, 90, 255});
                     ti.maxWidth = 360;
                     text(88, y + 30, isPvp ? tr("two to four players attack each other") : tr(who.title), ti);
@@ -6068,8 +6181,13 @@ int main(int argc, char **argv) {
                     for (int i = 0; i < 16; ++i) // fade the wash in from the list side
                         rect(700 + i * 12.f, 0, 12, H, {27, 24, 21, Uint8(240 - i * 15)});
                 }
-                text(58, 24, tr(practiceMode ? "PRACTICE" : battleRun && multiplayer ? "BATTLE" : multiplayer ? "MULTIPLAYER" : "QUICKPLAY"),
-                     stencil(74, ink::chrome, {116, 122, 138, 255}));
+                {
+                    // Long titles (PARTIDA RÁPIDA) shrink to stay clear of the sort tape.
+                    const std::string head = tr(practiceMode ? "PRACTICE" : battleRun && multiplayer ? "BATTLE" : multiplayer ? "MULTIPLAYER" : "QUICKPLAY");
+                    auto h = stencil(74, ink::chrome, {116, 122, 138, 255});
+                    h.size = fitSize(head, h, 500);
+                    text(58, 24 + (74 - h.size) / 2, head, h);
+                }
                 if (multiplayer && lobbyFirst && seatsReady) {
                     // The line-up waiting for a song: each player's colour, part and difficulty.
                     static const SDL_Color seatInk[4] = {{72, 186, 96, 255}, {226, 72, 60, 255}, {250, 196, 48, 255}, {70, 138, 226, 255}};
@@ -6288,12 +6406,19 @@ int main(int argc, char **argv) {
                         dashed(84, edge - 4, y + 15 + rowBand / 2 - 2);
                     look::disc(98, y + 14, 5, 5, on ? ink::marker : ink::rule, on ? ink::marker : ink::rule, 16);
                     text(126, y, label, body(25, on ? ink::marker : ink::pencil));
-                    if (!note.empty())
-                        text(126 + measure(label, Face::Body, 25) + 24, y + 7, note, body(16, on ? ink::pencil : SDL_Color{111, 103, 91, 255}));
                     auto v = marker(28, on ? ink::marker : ink::pencil, -1);
                     v.align = Align::Right;
                     // Arrows mark the values that left/right changes.
                     const float right = edge - (arrows ? 54 : 20);
+                    if (!note.empty()) {
+                        // Beside the label when it fits, under it when a long label would run into the value.
+                        const SDL_Color noteInk = on ? ink::pencil : SDL_Color{111, 103, 91, 255};
+                        const float nx = 126 + measure(label, Face::Body, 25) + 24;
+                        if (nx + measure(note, Face::Body, 16) < right - measure(value, Face::Marker, 28) - (arrows ? 44 : 20))
+                            text(nx, y + 7, note, body(16, noteInk));
+                        else
+                            text(126, y + 30, note, body(13, noteInk));
+                    }
                     text(right, y - 5, value, v);
                     if (!glyph.empty())
                         hintButton(right - measure(value, Face::Marker, 28) - 40, y - 1, glyph, "");
@@ -7790,8 +7915,11 @@ int main(int argc, char **argv) {
                     const bool failed = session->failed;
                     if (failed)
                         heading.glow = alpha(ink::blood, .95f);
-                    text(640, 76, tr(screen == Screen::Paused ? "PAUSED" : failed ? "SONG FAILED" : "SONG COMPLETE"),
-                         heading);
+                    {
+                        const std::string head = tr(screen == Screen::Paused ? "PAUSED" : failed ? "SONG FAILED" : "SONG COMPLETE");
+                        heading.size = fitSize(head, heading, 1160);
+                        text(640, 76 + (96 - heading.size) / 2, head, heading);
+                    }
                     if (screen == Screen::Results) {
                         const float accuracy = session->state.empty() ? 1 : float(session->hits) / session->state.size();
                         const int stars = starsFor(accuracy, failed);
@@ -8117,7 +8245,13 @@ int main(int argc, char **argv) {
                         song = std::make_unique<Song>(loadSong(entries[pick].folder));
                         trackIndex = size_t(std::max(0, findTrack(*song, "Guitar", nearestDifficulty(*song, "Guitar", 2))));
                     }
-                    if (o == "library")
+                    if (o == "calibrate")
+                        startCalibration(std::getenv("SWITCH_HERO_VIDEO") != nullptr);
+                    else if (o == "download")
+                        openDownloads();
+                    else if (o == "welcome")
+                        screen = Screen::Welcome, welcomeRow = std::getenv("SWITCH_HERO_ROW") ? std::atoi(std::getenv("SWITCH_HERO_ROW")) % 3 : 0;
+                    else if (o == "library")
                         practiceMode = false, multiplayer = false, screen = Screen::Library;
                     else if (o == "options")
                         optionsReturn = Screen::Main,
@@ -8174,7 +8308,7 @@ int main(int argc, char **argv) {
                     topRow = playRow = std::clamp(mainRow, 0, 4), playMenu = std::getenv("SWITCH_HERO_PLAY") != nullptr;
                     if (const char *mm = std::getenv("SWITCH_HERO_MULTIMENU"))
                         playMenu = multiMenu = true, multiRow = std::clamp(std::atoi(mm), 0, 2);
-                else if (frames == 0 && (screen == Screen::Main || screen == Screen::Language) && o != "library" && o != "slots" && o != "play" &&
+                else if (frames == 0 && (screen == Screen::Main || screen == Screen::Language) && o != "library" && o != "slots" && o != "play" && o != "welcome" && o != "calibrate" && o != "download" &&
                          o != "options" && o != "select" && o != "sections" && o != "lobby" && o != "pause" && o != "results") {
                     if (o == "setup" || o == "character") {
                         careerSetup = std::getenv("SWITCH_HERO_ROW") ? std::atoi(std::getenv("SWITCH_HERO_ROW")) : 2, careerBand = career::bandName(careerSeed);
