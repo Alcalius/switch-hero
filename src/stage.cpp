@@ -337,16 +337,22 @@ void legs(const Rig &k, const Style &s) {
         const V3 hip = side < 0 ? k.hipL : k.hipR, foot = side < 0 ? k.footL : k.footR;
         const V3 ankle = foot + V3{0, .08f, 0};
         const V3 knee = ik(hip, ankle, .44f, .44f, k.body.f + k.body.r * (side * .4f));
-        cylinder(hip, knee, .09f, .075f, s.pants);
-        cylinder(knee, ankle, .072f, .058f, s.pants);
+        const float t = s.woman ? .84f : 1;
+        cylinder(hip, knee, .09f * t, .075f * t, s.pants);
+        cylinder(knee, ankle, .072f * t, .058f * t, s.pants);
         box(foot + V3{0, .055f, .04f}, frameFrom({0, 1, 0}, k.body.f), .06f, .055f, .12f, s.shoes);
     }
 }
 void trunk(const Rig &k, const Style &s) {
-    const float w = s.woman ? .86f : 1;
-    box(k.pelvis, k.body, .17f * (s.woman ? .97f : 1), .09f, .11f, s.pants);
-    frustum(k.pelvis + k.body.u * .06f, k.pelvis + k.body.u * .5f, k.body.f, .15f * (s.woman ? .9f : 1), .1f, .21f * w,
-            .12f, s.top);
+    const float w = s.woman ? .78f : 1;
+    box(k.pelvis, k.body, .17f, .09f, .11f, s.pants);
+    if (s.woman) {
+        // A slim waist that opens to the shoulders, and a bust under the shirt.
+        frustum(k.pelvis + k.body.u * .06f, k.pelvis + k.body.u * .26f, k.body.f, .145f, .095f, .11f, .085f, s.top);
+        frustum(k.pelvis + k.body.u * .26f, k.pelvis + k.body.u * .5f, k.body.f, .11f, .085f, .165f, .1f, s.top);
+        ellipsoid(k.pelvis + k.body.u * .37f + k.body.f * .05f, k.body, .1f, .058f, .055f, s.top, 10, 5);
+    } else
+        frustum(k.pelvis + k.body.u * .06f, k.pelvis + k.body.u * .5f, k.body.f, .15f, .1f, .21f, .12f, s.top);
     // An open jacket: two panels over the shirt.
     if (s.jacketOn)
         for (int side : {-1, 1}) {
@@ -354,12 +360,12 @@ void trunk(const Rig &k, const Style &s) {
             const V3 t = k.pelvis + k.body.u * .5f + k.body.r * (side * .16f * w) + k.body.f * .02f;
             frustum(b, t, k.body.f, .055f * w, .1f, .07f * w, .12f, s.jacket);
         }
-    cylinder(k.neck - k.body.u * .04f, k.headC - k.head.u * .06f, .05f, .045f, s.skin, 6);
+    cylinder(k.neck - k.body.u * .04f, k.headC - k.head.u * .06f, s.woman ? .04f : .05f, s.woman ? .036f : .045f, s.skin, 6);
 }
 void head(const Rig &k, const Style &s, float swing) {
     const Frame &h = k.head;
     const V3 c = k.headC;
-    ellipsoid(c, h, .1f, .125f, .11f, s.skin);
+    ellipsoid(c, h, s.woman ? .095f : .1f, s.woman ? .12f : .125f, s.woman ? .105f : .11f, s.skin);
     switch (s.glasses) {
     case 1: box(h.at(c, 0, .01f, .1f), h, .085f, .02f, .02f, {.05f, .05f, .07f}); break; // dark glasses
     case 2: // round glasses: two small lenses and a bridge
@@ -452,9 +458,10 @@ void head(const Rig &k, const Style &s, float swing) {
 }
 void arm(V3 shoulder, V3 hand, V3 pole, const Style &s) {
     const V3 elbow = ik(shoulder, hand, .29f, .27f, pole);
-    cylinder(shoulder, elbow, .062f, .052f, s.sleeves ? s.jacket : s.skin);
-    cylinder(elbow, hand, .048f, .04f, s.sleeves ? s.jacket : s.skin);
-    sphere(hand, .045f, s.skin, 6, 4);
+    const float t = s.woman ? .8f : 1;
+    cylinder(shoulder, elbow, .062f * t, .052f * t, s.sleeves ? s.jacket : s.skin);
+    cylinder(elbow, hand, .048f * t, .04f * t, s.sleeves ? s.jacket : s.skin);
+    sphere(hand, .045f * (s.woman ? .85f : 1), s.skin, 6, 4);
 }
 
 // A guitar or bass on the body, neck rising toward screen right.
@@ -629,7 +636,7 @@ void guitarist(const Show &in) {
         shape = a.shape, pattern = a.finish, second = hexColor(a.finish2);
         if (caio.woman) {
             const V3 mid = (k.shoulderL + k.shoulderR) * .5f;
-            k.shoulderL = mid + (k.shoulderL - mid) * .86f, k.shoulderR = mid + (k.shoulderR - mid) * .86f;
+            k.shoulderL = mid + (k.shoulderL - mid) * .78f, k.shoulderR = mid + (k.shoulderR - mid) * .78f;
         }
     }
     legs(k, caio);
