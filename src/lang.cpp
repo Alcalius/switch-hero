@@ -217,7 +217,7 @@ const std::tuple<const char *, const char *, const char *> translationTable[] = 
     // Hints
     {"SELECT", "ESCOLHER", "SELECCIONAR"},
     {"BACK", "VOLTAR", "VOLVER"},
-    {"PLAY", "TOCAR", "REPRODUCIR"},
+    {"PLAY", "JOGAR", "JUGAR"},
     {"CONFIRM", "CONFIRMAR", "CONFIRMAR"},
     {"CANCEL", "CANCELAR", "CANCELAR"},
     {"SELECT SONG", "ESCOLHER", "SELECCIONAR"},
@@ -340,6 +340,7 @@ const std::tuple<const char *, const char *, const char *> translationTable[] = 
     {"CAMO", "CAMUFLADO", "CAMUFLADO"},
     {"SAKURA", "SAKURA", "SAKURA"},
     {"English or Portuguese", "inglês ou português", "inglés o portugués"},
+    {"English, Portuguese or Spanish", "inglês, português ou espanhol", "inglés, portugués o español"},
     {"Options save when you leave this screen.", "As opções são salvas quando você sai desta tela.", "Las opciones se guardan al salir de esta pantalla."},
     {"Save and go back.", "Salvar e voltar.", "Guardar y volver."},
     {"ON", "LIGADO", "ACTIVADO"},
