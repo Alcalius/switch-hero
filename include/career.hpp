@@ -26,6 +26,8 @@ struct Venue {
 // careers add, one per step of difficulty: the harbour barge (Medium), the
 // glacier festival (Hard) and the orbital arena (Expert), each with a boss.
 const std::vector<Venue> &venues();
+// Playable songs a career needs: enough for all eight venues, three songs each.
+constexpr int minimumSongs = 24;
 constexpr int infernoVenue = 8;
 constexpr int extraVenues[3] = {9, 10, 11};
 // The venue a rival waits at, or -1.

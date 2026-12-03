@@ -171,9 +171,10 @@ std::vector<Tier> buildSetlists(const std::vector<std::pair<fs::path, std::pair<
     std::vector<Tier> tiers;
     if (all.empty())
         return tiers;
-    // Five songs a venue (four and an encore) when the library allows it,
-    // at least two otherwise, never more than eight venues.
-    const size_t perTier = all.size() >= 40 ? 5 : std::max<size_t>(2, std::min<size_t>(5, all.size() / 8 + 2));
+    // Fill the eight venues first, then give each venue more songs: an eighth
+    // of the library a venue, from two up to five (four and an encore). More
+    // songs never make fewer venues; 24 songs are enough for all eight.
+    const size_t perTier = std::clamp<size_t>(all.size() / 8, 2, 5);
     const size_t extra = size_t(std::clamp(difficulty, 0, 3));
     const size_t count = std::min<size_t>(8 + extra, std::max<size_t>(1, all.size() / perTier));
     // With more songs than places, spread the picks evenly over the whole range.

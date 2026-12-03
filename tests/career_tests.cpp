@@ -52,6 +52,18 @@ int main() {
     check((tiers.front().songs.front().rating) <= (tiers.back().songs.front().rating), "the career gets harder");
     check(buildSetlists({}, 3).empty(), "no songs, no career");
     check(buildSetlists({pool[0], pool[1], pool[2]}, 3).size() == 1, "a tiny library still makes one venue");
+    {
+        // More songs never make fewer venues, and 24 fill all eight.
+        size_t last = 0;
+        bool growing = true;
+        for (size_t n = 3; n <= 40; ++n) {
+            const auto ladder = buildSetlists({pool.begin(), pool.begin() + long(n)}, 0);
+            growing = growing && ladder.size() >= last;
+            last = ladder.size();
+        }
+        check(growing, "more songs never make fewer venues");
+        check(buildSetlists({pool.begin(), pool.begin() + minimumSongs}, 0).size() == 8, "the minimum fills eight venues");
+    }
 
     // Weighing charts by their notes: denser and chordier is harder.
     auto chartOf = [](double gap, int chordEvery) {
