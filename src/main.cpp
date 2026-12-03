@@ -2241,6 +2241,7 @@ int main(int argc, char **argv) {
         };
         // Setlists for a new (or rebuilt) career; a band career saves its boss's
         // song for the Inferno instead of a venue.
+        size_t chartedSongs = 0; // songs with a guitar chart at the last difficulty dealt
         auto buildTiers = [&](int difficulty) {
             std::vector<std::pair<fs::path, std::pair<std::string, std::string>>> pool;
             // Band careers and Expert careers end in the Inferno, against Lived.
@@ -2251,7 +2252,7 @@ int main(int argc, char **argv) {
             for (const auto &e : entries)
                 if (e.error.empty() && (boss.folder.empty() || e.folder.filename().string() != boss.folder))
                     pool.push_back({e.folder, {e.name, e.artist}});
-            auto tiers = career::buildSetlists(pool, difficulty);
+            auto tiers = career::buildSetlists(pool, difficulty, &chartedSongs);
             if (inferno && !tiers.empty()) {
                 if (boss.folder.empty())
                     boss = bossSong(tiers);
@@ -2977,7 +2978,13 @@ int main(int argc, char **argv) {
                     charSetup = true;
                 } else if (accept) {
                     auto tiers = buildTiers(careerSetup);
-                    if (tiers.empty()) {
+                    static const char *const diffWords[4] = {"Easy", "Medium", "Hard", "Expert"};
+                    if (!tiers.empty() && chartedSongs < size_t(career::minimumSongs)) {
+                        // The career plays every song at its own difficulty: count only those.
+                        audio.playSfx(Sfx::Back);
+                        message = tr("Only {} songs have {} charts. Career needs {}: try an easier difficulty or download more.",
+                                     int(chartedSongs), tr(diffWords[careerSetup]), career::minimumSongs);
+                    } else if (tiers.empty()) {
                         audio.playSfx(Sfx::Back);
                         message = tr("Add some songs first: the career builds its setlists from your library");
                     } else {
@@ -4843,6 +4850,10 @@ int main(int argc, char **argv) {
                     cues.bandDuel = true; // the boss waits on his stage with the band across from him
                 const auto &items = career::shop();
                 cues.closeup = charSetup && careerSetup >= 0;
+#ifndef __SWITCH__
+                if (std::getenv("SWITCH_HERO_CLOSEUP"))
+                    cues.closeup = true; // desktop screenshots of the guitarist
+#endif
                 if (cues.closeup)
                     cues.venue = 7; // warm white light, so the colours read true
                 dress(cues, screen == Screen::Shop ? &items[std::min(shopRow, items.size() - 1)] : nullptr);
@@ -4944,7 +4955,7 @@ int main(int argc, char **argv) {
                                        k == charDraft.hairColor);
                     }
                     text(cx + 4, cy + 52 + rowH * 6 + 18,
-                         tr("first guitars: Teal Offset, Sunburst Single-Cut, Black Arrow"), body(15, ink::faint));
+                         tr("first guitars: Teal Offset, Sunburst Single-Cut, Black Double-Cut"), body(15, ink::faint));
                     auto live = marker(22, ink::paper, -3);
                     live.align = Align::Center;
                     text(930, 620, tr("live on stage"), live);
@@ -4983,6 +4994,11 @@ int main(int argc, char **argv) {
                          18, ink::white);
                     if (career.active)
                         text(730, 500, tr("Starting over keeps your cash and the shop"), body(16, ink::acid));
+                    if (!message.empty()) {
+                        auto m = marker(21, messageInk(), -1);
+                        m.maxWidth = 1150;
+                        text(64, 646, message, m);
+                    }
                     std::vector<std::pair<std::string, std::string>> h = {{glyphAccept, tr("START")},
                                                                           {glyphAlt, tr("ANOTHER NAME")}};
 #ifdef __SWITCH__
@@ -5175,7 +5191,7 @@ int main(int argc, char **argv) {
                     n.align = Align::Center, n.maxWidth = 760;
                     text(640, 616, careerNews + (careerCash.empty() ? "" : "   " + careerCash), n);
                 }
-                if (!message.empty())
+                if (!message.empty() && careerSetup < 0)
                     text(60, 590, message, marker(22, messageInk(), -1));
             } else if (screen == Screen::Battle) {
                 const auto &rv = duel::rivals();
@@ -7059,6 +7075,8 @@ int main(int argc, char **argv) {
                         multiplayer = true;
                         openLobby();
                     } else if (o == "pause" || o == "results") {
+                        if (const char *lk = std::getenv("SWITCH_HERO_LOOK"))
+                            career.active = true, career.avatar = avatar::parse(lk);
                         start();
                         restartClock();
                         screen = Screen::Playing;

@@ -24,6 +24,7 @@ const std::tuple<const char *, const char *, const char *> translationTable[] = 
     {"OPTIONS", "OPÇÕES", "OPCIONES"},
     {"QUIT", "SAIR", "SALIR"},
     // Mixtape menus
+    {"Only {} songs have {} charts. Career needs {}: try an easier difficulty or download more.", "Só {} músicas têm charts no {}. A carreira precisa de {}: tente uma dificuldade menor ou baixe mais.", "Solo {} canciones tienen charts en {}. La carrera necesita {}: prueba una dificultad más fácil o descarga más."},
     {"who's holding the guitar?", "quem segura a guitarra?", "¿quién toca la guitarra?"},
     {"step 1 of 2: your guitarist, then the difficulty", "passo 1 de 2: seu guitarrista, depois a dificuldade", "paso 1 de 2: tu guitarrista, luego la dificultad"},
     {"YOUR GUITARIST", "SEU GUITARRISTA", "TU GUITARRISTA"},
@@ -42,7 +43,8 @@ const std::tuple<const char *, const char *, const char *> translationTable[] = 
     {"Ponytail", "Rabo de cavalo", "Cola de caballo"},
     {"Bun", "Coque", "Chongo"},
     {"Buzz cut", "Raspado", "Rapado"},
-    {"first guitars: Teal Offset, Sunburst Single-Cut, Black Arrow", "primeiras guitarras: Teal Offset, Sunburst Single-Cut, Black Arrow", "primeras guitarras: Teal Offset, Sunburst Single-Cut, Black Arrow"},
+    {"first guitars: Teal Offset, Sunburst Single-Cut, Black Double-Cut", "primeiras guitarras: Teal Offset, Sunburst Single-Cut, Black Double-Cut", "primeras guitarras: Teal Offset, Sunburst Single-Cut, Black Double-Cut"},
+    {"Bald", "Careca", "Pelón"},
     {"live on stage", "ao vivo no palco", "en vivo en el escenario"},
     {"NEXT", "PRÓXIMO", "SIGUIENTE"},
     {"CHANGE", "MUDAR", "CAMBIAR"},

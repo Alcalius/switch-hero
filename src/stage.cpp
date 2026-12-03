@@ -301,7 +301,7 @@ float rivalHurt = 0, rivalStrike = 0;
 // ------------------------------------------------------------ people
 struct Style {
     V3 skin, top, jacket, pants, shoes, hair;
-    int hairStyle; // 0 platinum crop, 1 long, 2 beanie and beard, 3 bob, 4 mohawk, 5 ponytail, 6 bun, 7 buzz cut
+    int hairStyle; // 0 platinum crop, 1 long, 2 beanie and beard, 3 bob, 4 mohawk, 5 ponytail, 6 bun, 7 buzz cut, 8 bald
     bool sleeves;  // jacket sleeves down to the wrist
     int glasses = 1;      // 0 none, 1 dark shades, 2 round, 3 star shades
     int headwear = 0;     // 0 none, 1 beanie, 2 cap, 3 cowboy hat, 4 bandana
@@ -376,7 +376,7 @@ void head(const Rig &k, const Style &s, float swing) {
     box(h.at(c, 0, -.04f, .11f), h, .015f, .025f, .02f, s.skin);          // nose
     switch (s.hairStyle) {
     case 0: { // platinum crop with a few spikes
-        ellipsoid(h.at(c, 0, .03f, -.01f), h, .108f, .11f, .118f, s.hair, 10, 4, 0);
+        ellipsoid(h.at(c, 0, .03f, -.008f), h, .112f, .112f, .126f, s.hair, 10, 4, 0);
         for (int i = 0; i < 5; ++i) {
             const float a = (i - 2) * .35f;
             const V3 base = h.at(c, std::sin(a) * .07f, .1f, -.02f + std::cos(a) * .03f);
@@ -385,7 +385,7 @@ void head(const Rig &k, const Style &s, float swing) {
         break;
     }
     case 1: { // long hair: a cap and a curtain that flies with the headbang
-        ellipsoid(h.at(c, 0, .025f, -.01f), h, .112f, .115f, .12f, s.hair, 10, 4, 0);
+        ellipsoid(h.at(c, 0, .028f, -.008f), h, .114f, .116f, .126f, s.hair, 10, 4, 0);
         const V3 back = h.at(c, 0, -.02f, -.07f);
         for (int side : {-1, 1}) {
             const V3 top = h.at(c, side * .095f, .02f, -.01f);
@@ -402,29 +402,30 @@ void head(const Rig &k, const Style &s, float swing) {
         break;
     }
     case 4: { // mohawk: a tall crest over a shaved head
-        ellipsoid(h.at(c, 0, .02f, -.01f), h, .104f, .11f, .114f, s.skin * .8f, 10, 4, 0);
         for (int i = 0; i < 5; ++i) {
             const float z = .07f - i * .04f;
-            box(h.at(c, 0, .13f + .01f * std::sin(float(i)), z), h, .018f, .05f + swing * .01f, .02f, s.hair);
+            box(h.at(c, 0, .12f + .01f * std::sin(float(i)) - std::abs(z) * .3f, z), h, .018f, .05f + swing * .01f, .02f, s.hair);
         }
         break;
     }
     case 5: { // ponytail
-        ellipsoid(h.at(c, 0, .025f, -.01f), h, .112f, .118f, .12f, s.hair, 10, 4, 0);
+        ellipsoid(h.at(c, 0, .028f, -.008f), h, .114f, .116f, .126f, s.hair, 10, 4, 0);
         const V3 tie = h.at(c, 0, .02f, -.12f);
         cylinder(tie, tie + V3{swing * .12f, -.26f, -.06f}, .045f, .02f, s.hair, 6);
         break;
     }
     case 6: { // bun on top
-        ellipsoid(h.at(c, 0, .025f, -.01f), h, .112f, .118f, .12f, s.hair, 10, 4, 0);
+        ellipsoid(h.at(c, 0, .028f, -.008f), h, .114f, .116f, .126f, s.hair, 10, 4, 0);
         ellipsoid(h.at(c, 0, .13f, -.05f), h, .055f, .05f, .055f, s.hair, 8, 5);
         break;
     }
-    case 7: // buzz cut
-        ellipsoid(h.at(c, 0, .02f, -.01f), h, .104f, .11f, .114f, s.hair, 10, 4, 0);
+    case 7: // buzz cut: a thin shell, a little bigger than the head all round
+        ellipsoid(h.at(c, 0, .03f, -.004f), h, .108f, .108f, .12f, s.hair, 10, 4, 0);
+        break;
+    case 8: // bald
         break;
     default: { // bob cut
-        ellipsoid(h.at(c, 0, .025f, -.01f), h, .115f, .12f, .122f, s.hair, 10, 4, 0);
+        ellipsoid(h.at(c, 0, .028f, -.008f), h, .117f, .118f, .127f, s.hair, 10, 4, 0);
         for (int side : {-1, 1})
             box(h.at(c, side * .1f, -.05f, -.01f), h, .025f, .08f, .09f, s.hair);
         box(h.at(c, 0, -.04f, -.09f), h, .1f, .09f, .03f, s.hair);
@@ -534,6 +535,8 @@ void axe(const Axe &g, float neckLen, V3 finish, bool bass, int shape = 0, int p
     box(fr.at(g.bodyC, -.08f, 0, .035f), fr, .015f, .045f, .008f, {.08f, .08f, .08f});
     box(fr.at(g.bodyC, -.15f, 0, .035f), fr, .012f, .05f, .01f, {.75f, .75f, .78f}); // bridge
     const float half = neckLen / 2;
+    if (shape == 3) // the arrow's body is narrow at the front: a heel carries the neck into it
+        box(fr.at(g.bodyC, .05f, 0, .01f), fr, .08f, .03f, .018f, finish * .8f);
     box(fr.at(g.bodyC, .12f + half, 0, .01f), fr, half, .028f, .016f, {.36f, .22f, .12f});
     box(fr.at(g.bodyC, .12f + half, 0, .028f), fr, half, .026f, .003f, {.1f, .07f, .06f}); // fretboard
     box(fr.at(g.bodyC, .2f + neckLen, .01f, .005f), fr, .08f, .04f, .012f, finish * .5f); // headstock

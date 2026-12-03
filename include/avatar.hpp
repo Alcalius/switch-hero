@@ -18,7 +18,7 @@ struct Avatar {
     unsigned pants = 0x33425f, shoes = 0x1f1a17;
     int headwear = 0;      // 0 none, 1 beanie, 2 cap, 3 cowboy hat, 4 bandana
     unsigned headColor = 0x1a1a1c;
-    int glasses = 1;       // 0 none, 1 dark shades, 2 round, 3 star shades
+    int glasses = 0;       // 0 none, 1 dark shades, 2 round, 3 star shades
     int shape = 0;         // 0 offset, 1 single-cut, 2 double-cut, 3 arrow, 4 star
     int finish = 0;        // 0 solid, 1 two-tone, 2 sunburst, 3 racing stripes, 4 checkerboard, 5 flames
     unsigned finish2 = 0xefe6d2; // the second colour of two-tone and stripes
@@ -31,9 +31,9 @@ inline constexpr const char *hairToneNames[HairColors] = {"Black", "Brown", "Blo
 
 // Hair styles the player can wear, in menu order, as stage style ids.
 // (Style 2, the beanie and beard, belongs to the drummer.)
-constexpr int HairChoices = 7;
-inline constexpr int hairStyles[HairChoices] = {1, 3, 0, 4, 5, 6, 7};
-inline constexpr const char *hairNames[HairChoices] = {"Long", "Bob", "Spiky crop", "Mohawk", "Ponytail", "Bun", "Buzz cut"};
+constexpr int HairChoices = 8;
+inline constexpr int hairStyles[HairChoices] = {1, 3, 0, 4, 5, 6, 7, 8};
+inline constexpr const char *hairNames[HairChoices] = {"Long", "Bob", "Spiky crop", "Mohawk", "Ponytail", "Bun", "Buzz cut", "Bald"};
 inline int hairChoice(int style) {
     for (int i = 0; i < HairChoices; ++i)
         if (hairStyles[i] == style)
@@ -51,7 +51,7 @@ struct Starter {
     int shape;
 };
 inline constexpr Starter starters[3] = {
-    {"Teal Offset", "guitar-teal", 0}, {"Sunburst Single-Cut", "guitar-sunburst", 1}, {"Black Arrow", "guitar-black", 3}};
+    {"Teal Offset", "guitar-teal", 0}, {"Sunburst Single-Cut", "guitar-sunburst", 1}, {"Black Double-Cut", "guitar-black", 2}};
 
 // One line for the career file: space-separated key=value pairs.
 inline std::string serialize(const Avatar &a) {
@@ -77,7 +77,7 @@ inline Avatar parse(const std::string &line) {
         const unsigned hex = unsigned(std::strtoul(v.c_str(), nullptr, 16)) & 0xffffff;
         if (k == "body") a.body = clampTo(n, 0, 1);
         else if (k == "skin") a.skin = clampTo(n, 0, Skins - 1);
-        else if (k == "hair") a.hair = hairStyles[hairChoice(clampTo(n, 0, 7))];
+        else if (k == "hair") a.hair = hairStyles[hairChoice(clampTo(n, 0, 8))];
         else if (k == "haircolor") a.hairColor = clampTo(n, 0, HairColors - 1);
         else if (k == "top") a.top = hex;
         else if (k == "jacketstyle") a.jacketStyle = clampTo(n, 0, 2);

@@ -124,7 +124,7 @@ double chartWeight(const Track &track) {
 }
 
 std::vector<Tier> buildSetlists(const std::vector<std::pair<fs::path, std::pair<std::string, std::string>>> &songs,
-                                int difficulty) {
+                                int difficulty, size_t *exactOut) {
     struct Candidate {
         Gig gig;
         double weight;
@@ -159,6 +159,8 @@ std::vector<Tier> buildSetlists(const std::vector<std::pair<fs::path, std::pair<
     // Songs that would be played on a harder chart than the career's are left
     // out while ten or more songs can be played at the right difficulty.
     const size_t exact = size_t(std::count_if(all.begin(), all.end(), [](const Candidate &c) { return c.exact; }));
+    if (exactOut)
+        *exactOut = exact;
     if (exact >= 10)
         all.erase(std::remove_if(all.begin(), all.end(), [](const Candidate &c) { return !c.exact; }), all.end());
     if (all.empty())
