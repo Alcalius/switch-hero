@@ -7669,7 +7669,7 @@ int main(int argc, char **argv) {
                 // Mixtape restyle, more screens for screenshots: library, options
                 // (SWITCH_HERO_PAGE=n), select, sections, lobby, pause, results.
                 if (frames == 0 && (screen == Screen::Main || screen == Screen::Language) && !entries.empty()) {
-                    const bool needSong = o == "select" || o == "sections" || o == "lobby" || o == "pause" || o == "results";
+                    const bool needSong = o == "select" || o == "sections" || o == "lobby" || o == "pause" || o == "results" || o == "play";
                     if (needSong) {
                         size_t pick = 0;
                         if (const char *want = std::getenv("SWITCH_HERO_SONG"))
@@ -7695,7 +7695,7 @@ int main(int argc, char **argv) {
                     } else if (o == "lobby") {
                         multiplayer = true;
                         openLobby();
-                    } else if (o == "pause" || o == "results") {
+                    } else if (o == "pause" || o == "results" || o == "play") {
                         if (const char *lk = std::getenv("SWITCH_HERO_LOOK"))
                             career.active = true, career.avatar = avatar::parse(lk);
                         start();
@@ -7718,7 +7718,7 @@ int main(int argc, char **argv) {
                 if (frames == 0 && o == "menu")
                     screen = Screen::Main, mainRow = std::getenv("SWITCH_HERO_ROW") ? std::atoi(std::getenv("SWITCH_HERO_ROW")) : 1,
                     topRow = playRow = std::clamp(mainRow, 0, 4), playMenu = std::getenv("SWITCH_HERO_PLAY") != nullptr;
-                else if (frames == 0 && (screen == Screen::Main || screen == Screen::Language) && o != "library" && o != "slots" &&
+                else if (frames == 0 && (screen == Screen::Main || screen == Screen::Language) && o != "library" && o != "slots" && o != "play" &&
                          o != "options" && o != "select" && o != "sections" && o != "lobby" && o != "pause" && o != "results") {
                     if (o == "setup" || o == "character") {
                         careerSetup = std::getenv("SWITCH_HERO_ROW") ? std::atoi(std::getenv("SWITCH_HERO_ROW")) : 2, careerBand = career::bandName(careerSeed);
@@ -7740,6 +7740,19 @@ int main(int argc, char **argv) {
                     if (const char *lk = std::getenv("SWITCH_HERO_LOOK"))
                         charDraft = career.avatar = avatar::parse(lk);
                     bookOpen = std::getenv("SWITCH_HERO_BOOK") != nullptr;
+                    if (const char *fs = std::getenv("SWITCH_HERO_FAKESTARS")) {
+                        // A career part-way through, for README screenshots.
+                        career.ownRecord = true;
+                        int left = std::atoi(fs);
+                        for (const auto &t : career.tiers)
+                            for (const auto &g : t.songs)
+                                if (left-- > 0)
+                                    career.bandStars[g.folder] = 3 + left % 3;
+                        career.bestStreak = 212, career.fullCombos = 3, career.secondsPlayed = 15600;
+                        const auto &list = career::achievementList();
+                        for (size_t i = 0; i < 5 && i < list.size(); ++i)
+                            career.achievements.insert(list[i].id);
+                    }
                     if (const char *st = std::getenv("SWITCH_HERO_STORY"))
                         career.storySeen = std::atoi(st);
                     if (const char *bt = std::getenv("SWITCH_HERO_BEATEN"))

@@ -1,4 +1,22 @@
 # Changelog
+
+## 0.4.1 — Mixtape Edition (by Alcalius)
+
+- New look for every menu: J-card paper, highlighter and marker, new fonts
+  (Archivo Black, DM Mono) and a warm palette; modern rock and star power meters.
+- Main menu split into Play / Practice / Download songs / Options / Quit, with
+  the game modes under Play.
+- Guitarist creator (body, skin, hair, hair colour, first guitar) drawn on the
+  3D stage; new hair styles, hats, glasses, jacket cuts, guitar shapes and finishes.
+- Three save tapes each for Career and Band Career, each with its own stars and stats.
+- Careers need 24 songs charted at their difficulty; venue dealing never gives
+  fewer venues for more songs.
+- Shop rebuilt in four sections with live preview, star-gated items, rival
+  prizes, and highways and note colours that unlock Options > Customize.
+- Awards, venue posters, promoter notes and a band book; band name on the kick drum.
+- Song list built around the album cover, random song on L; concert hall
+  behind split screen; lyrics moved up.
+
 ## 0.4
 
 The 0.4 release brings in the career, the 3D stage, rival duels, the band
