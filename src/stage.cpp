@@ -346,25 +346,28 @@ void legs(const Rig &k, const Style &s) {
     }
 }
 void trunk(const Rig &k, const Style &s) {
-    const float w = s.woman ? .78f : 1;
     box(k.pelvis, k.body, .17f, .09f, .11f, s.pants);
-    if (s.woman) {
-        // One continuous torso: a slim waist, a fuller chest, then the shoulders.
-        // Stacked pieces that only touch (never cross each other), so the depth
-        // sort can't flicker between them the way overlapping shapes did.
-        const V3 waist = k.pelvis + k.body.u * .24f, chest = k.pelvis + k.body.u * .37f;
-        frustum(k.pelvis + k.body.u * .06f, waist, k.body.f, .145f, .095f, .11f, .085f, s.top);
-        frustum(waist, chest, k.body.f, .11f, .085f, .15f, .125f, s.top);
-        frustum(chest, k.pelvis + k.body.u * .5f, k.body.f, .15f, .125f, .165f, .1f, s.top);
-    } else
-        frustum(k.pelvis + k.body.u * .06f, k.pelvis + k.body.u * .5f, k.body.f, .15f, .1f, .21f, .12f, s.top);
-    // An open jacket: two panels over the shirt.
-    if (s.jacketOn)
-        for (int side : {-1, 1}) {
-            const V3 b = k.pelvis + k.body.u * .07f + k.body.r * (side * .12f * w) + k.body.f * .02f;
-            const V3 t = k.pelvis + k.body.u * .5f + k.body.r * (side * .16f * w) + k.body.f * .02f;
-            frustum(b, t, k.body.f, .055f * w, .1f, .07f * w, .12f, s.jacket);
-        }
+    // The torso is one stack of pieces that only touch. With a jacket the
+    // whole stack is the jacket and the shirt is a thin strip laid just in
+    // front of it, down the open middle: nothing overlaps, so the depth sort
+    // can't make the jacket flicker through the shirt.
+    struct Section {
+        float u0, w0, d0, u1, w1, d1; // height, half width and half depth at both ends
+    };
+    static const Section man[] = {{.06f, .15f, .1f, .5f, .21f, .12f}};
+    static const Section woman[] = {{.06f, .145f, .095f, .24f, .11f, .085f},
+                                    {.24f, .11f, .085f, .37f, .15f, .115f},
+                                    {.37f, .15f, .115f, .5f, .165f, .1f}};
+    const Section *parts = s.woman ? woman : man;
+    const int n = s.woman ? 3 : 1;
+    for (int i = 0; i < n; ++i) {
+        const Section &p = parts[i];
+        const V3 a = k.pelvis + k.body.u * p.u0, b = k.pelvis + k.body.u * p.u1;
+        frustum(a, b, k.body.f, p.w0, p.d0, p.w1, p.d1, s.jacketOn ? s.jacket : s.top);
+        if (s.jacketOn)
+            frustum(a + k.body.f * (p.d0 + .008f), b + k.body.f * (p.d1 + .008f), k.body.f, p.w0 * .42f, .004f, p.w1 * .42f,
+                    .004f, s.top);
+    }
     cylinder(k.neck - k.body.u * .04f, k.headC - k.head.u * .06f, s.woman ? .04f : .05f, s.woman ? .036f : .045f, s.skin, 6);
 }
 void head(const Rig &k, const Style &s, float swing) {
