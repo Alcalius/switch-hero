@@ -1641,6 +1641,16 @@ int main(int argc, char **argv) {
         career::Career career;
         bool careerRun = false;     // the song playing was started from the career
         size_t careerTier = 0, careerSong = 0, shopRow = 0;
+        int shopSection = 0, shopCat = 0; // the shop's section (L/R) and category (left/right)
+        auto shopList = [&]() {
+            std::vector<const career::Item *> out;
+            const auto &sec = career::shopSections()[size_t(shopSection)];
+            const auto &cat = sec.categories[size_t(std::clamp(shopCat, 0, int(sec.categories.size()) - 1))];
+            for (const auto &i : career::shop())
+                if (std::find(cat.kinds.begin(), cat.kinds.end(), i.kind) != cat.kinds.end())
+                    out.push_back(&i);
+            return out;
+        };
         int careerSetup = -1;       // >= 0 while a new career picks its difficulty
         unsigned careerSeed = unsigned(SDL_GetTicks());
         std::string careerBand, careerNews, careerCash;
@@ -1726,8 +1736,12 @@ int main(int argc, char **argv) {
                 c.guitarColor = preview->color;
             else if (preview && preview->kind == career::Item::Jacket)
                 c.jacketColor = preview->color;
-            else if (preview)
+            else if (preview && preview->kind == career::Item::Stage)
                 c.pyro = true, c.power = true;
+            else if (preview) {
+                static career::Career scratch; // wear() only touches the look for these kinds
+                career::wear(scratch, c.avatar, *preview);
+            }
         };
         auto saveCareer = [&]() {
             try {
@@ -3088,7 +3102,7 @@ int main(int argc, char **argv) {
                 }
                 if (secondary) {
                     audio.playSfx(Sfx::Select, .7f);
-                    shopRow = 0;
+                    shopRow = 0, shopSection = 0, shopCat = 0;
                     screen = Screen::Shop;
                 } else if (press(3) || key(SDL_SCANCODE_R)) {
                     // A new career: same cash and shop, new band and setlists.
@@ -3214,16 +3228,31 @@ int main(int argc, char **argv) {
                     }
                 }
             } else if (screen == Screen::Shop) {
-                const auto &items = career::shop();
-                if (up || down) {
-                    shopRow = (shopRow + items.size() + (down ? 1 : size_t(-1))) % items.size();
+                // Sections with L and R, categories with left and right, items up and down.
+                const auto &sections = career::shopSections();
+                const bool prevSection = press(9) || key(SDL_SCANCODE_Q), nextSection = press(10) || key(SDL_SCANCODE_E);
+                if (prevSection || nextSection) {
+                    shopSection = (shopSection + int(sections.size()) + (nextSection ? 1 : -1)) % int(sections.size());
+                    shopCat = 0, shopRow = 0;
+                    audio.playSfx(Sfx::Move);
+                }
+                const int cats = int(sections[size_t(shopSection)].categories.size());
+                if ((left || right) && cats > 1) {
+                    shopCat = (shopCat + cats + (right ? 1 : -1)) % cats, shopRow = 0;
+                    audio.playSfx(Sfx::Move);
+                }
+                const auto list = shopList();
+                if ((up || down) && !list.empty()) {
+                    shopRow = (shopRow + list.size() + (down ? 1 : size_t(-1))) % list.size();
                     audio.playSfx(Sfx::Move);
                 }
                 if (back) {
                     audio.playSfx(Sfx::Back);
+                    message.clear();
                     screen = Screen::Career;
-                } else if (accept) {
-                    const auto &item = items[shopRow];
+                } else if (accept && !list.empty()) {
+                    const auto &item = *list[std::min(shopRow, list.size() - 1)];
+                    message.clear();
                     if (!career.owns(item.id)) {
                         if (career.cash >= item.price) {
                             career.cash -= item.price;
@@ -3234,13 +3263,8 @@ int main(int argc, char **argv) {
                             message = tr("Not enough cash yet: play more gigs");
                         }
                     }
-                    if (career.owns(item.id)) {
-                        if (item.kind == career::Item::Guitar)
-                            career.guitar = item.id;
-                        else if (item.kind == career::Item::Jacket)
-                            career.jacket = item.id;
-                        else
-                            career.pyro = !career.pyro;
+                    if (career.owns(item.id) && (item.kind == career::Item::Stage || !career::wearing(career, item))) {
+                        career::wear(career, career.avatar, item);
                         audio.playSfx(Sfx::Toggle);
                     }
                     saveCareer();
@@ -4915,15 +4939,15 @@ int main(int argc, char **argv) {
                 if (careerSetup < 0 && tiers && screen == Screen::Career && career.tiers[tierAt].rival == duel::finalBoss)
                     cues.rival = duel::finalBoss, cues.rivalColor = duel::rivals()[size_t(duel::finalBoss)].color,
                     cues.bandDuel = true; // the boss waits on his stage with the band across from him
-                const auto &items = career::shop();
-                cues.closeup = (charSetup && careerSetup >= 0) || pickSlot;
+                const auto shopItems = shopList();
+                cues.closeup = (charSetup && careerSetup >= 0) || pickSlot || screen == Screen::Shop;
 #ifndef __SWITCH__
                 if (std::getenv("SWITCH_HERO_CLOSEUP"))
                     cues.closeup = true; // desktop screenshots of the guitarist
 #endif
                 if (cues.closeup)
                     cues.venue = 7; // warm white light, so the colours read true
-                dress(cues, screen == Screen::Shop ? &items[std::min(shopRow, items.size() - 1)] : nullptr);
+                dress(cues, screen == Screen::Shop && !shopItems.empty() ? shopItems[std::min(shopRow, shopItems.size() - 1)] : nullptr);
                 if (pickSlot) {
                     // The highlighted tape's guitarist; the default one on a blank tape.
                     const auto &sl = slots[size_t(slotRow)];
@@ -5318,44 +5342,97 @@ int main(int argc, char **argv) {
                     }
                     hints({{glyphAccept, tr("PLAY")}, {glyphAlt, tr("SHOP")}, {"X", tr("NEW CAREER")}, {glyphBack, tr("BACK")}});
                 } else {
-                    auto head = stencil(64, ink::chrome, {116, 122, 138, 255});
-                    head.glow = alpha(ink::crt, .5f);
-                    text(60, 28, tr("SHOP"), head);
-                    text(64, 104, tr("looks for the stage"), marker(24, {189, 179, 160, 255}, -2));
+                    text(60, 26, tr("SHOP"), stencil(60, ink::paper));
+                    text(60 + measure(tr("SHOP"), Face::Stencil, 60) + 22, 52, tr("dress the part"), marker(24, ink::acid, -5));
                     cashLine();
-                    plate(50, 150, 600, 40.f + 40 * float(items.size()));
-                    static const char *const kinds[3] = {"guitar", "jacket", "stage"};
-                    for (size_t i = 0; i < items.size(); ++i) {
-                        const auto &it = items[i];
-                        const float y = 168 + 40 * float(i);
-                        if (i == shopRow) {
-                            rect(64, y - 2, 572, 38, {255, 255, 255, 26});
-                            rect(64, y - 2, 5, 38, ink::acid);
-                        }
-                        if (it.kind != career::Item::Stage) {
-                            const SDL_Color sw = {Uint8(it.color >> 16), Uint8(it.color >> 8), Uint8(it.color), 255};
-                            disc(92, y + 17, 11, 11, sw, mix(sw, {0, 0, 0, 255}, .4f), 16);
-                        } else
-                            glow(92, y + 17, 34, 34, {255, 150, 40, 220});
-                        text(116, y + 2, tr(it.name), body(22, ink::white));
-                        text(330, y + 6, tr(kinds[it.kind]), body(16, ink::dim));
-                        const bool owned = career.owns(it.id);
-                        const bool equipped = (it.kind == career::Item::Guitar && career.guitar == it.id) ||
-                                              (it.kind == career::Item::Jacket && career.jacket == it.id) ||
-                                              (it.kind == career::Item::Stage && owned && career.pyro);
-                        auto pr = body(20, equipped ? ink::acid : owned ? ink::white : career.cash >= it.price ? gold : lockInk);
-                        pr.align = Align::Right;
-                        text(620, y + 4, equipped ? tr("EQUIPPED") : owned ? tr("OWNED") : "$ " + grouped(it.price), pr);
+                    const auto &sections = career::shopSections();
+                    // Section tabs, L and R either side.
+                    float tx = 64;
+                    hintButton(tx, 116, "L", "");
+                    tx += 40;
+                    for (int i = 0; i < int(sections.size()); ++i) {
+                        const bool on = i == shopSection;
+                        const std::string name = tr(sections[size_t(i)].name);
+                        const float w = measure(name, Face::Stencil, on ? 17 : 15) + 32, h = on ? 46 : 38;
+                        rect(tx, 154 - h, w, h, on ? ink::paper : SDL_Color{43, 39, 35, 255});
+                        auto st = stencil(on ? 17 : 15, on ? ink::marker : ink::dim);
+                        st.outlineWidth = 0, st.align = Align::Center;
+                        text(tx + w / 2, 154 - h / 2 - (on ? 11 : 10), name, st);
+                        tx += w + 6;
                     }
-                    const auto &sel = items[std::min(shopRow, items.size() - 1)];
-                    auto pv = marker(26, {189, 179, 160, 255}, -3);
-                    pv.align = Align::Center;
-                    text(940, 600, tr(sel.kind == career::Item::Stage ? "preview: fire columns in star power"
-                                                                      : "preview on stage"),
-                         pv);
-                    const bool owned = career.owns(sel.id);
-                    hints({{glyphAccept, tr(owned ? (sel.kind == career::Item::Stage ? "SWITCH ON / OFF" : "EQUIP") : "BUY")},
-                           {glyphBack, tr("BACK")}});
+                    hintButton(tx + 6, 116, "R", "");
+                    // The list on a J-card, its categories along the top.
+                    const float cx = 64, cy = 154, cw = 620;
+                    const auto &cats = sections[size_t(shopSection)].categories;
+                    const float rowH = 44;
+                    const size_t rows = std::max<size_t>(1, shopItems.size());
+                    card(cx, cy, cw, 66 + rowH * float(rows) + 44);
+                    {
+                        float x = cx + 24;
+                        if (cats.size() > 1)
+                            text(x, cy + 16, "<", body(18, ink::marker)), x += 26;
+                        for (int i = 0; i < int(cats.size()); ++i) {
+                            const bool on = i == shopCat;
+                            const std::string name = tr(cats[size_t(i)].name);
+                            auto st = stencil(15, on ? ink::marker : ink::rule);
+                            st.outlineWidth = 0;
+                            text(x, cy + 18, name, st);
+                            const float w = measure(name, Face::Stencil, 15);
+                            if (on)
+                                rect(x, cy + 40, w, 3, ink::acid);
+                            x += w + 22;
+                        }
+                        if (cats.size() > 1)
+                            text(x, cy + 16, ">", body(18, ink::marker));
+                        rect(cx + 22, cy + 50, cw - 44, 2, ink::marker);
+                    }
+                    for (size_t i = 0; i < shopItems.size(); ++i) {
+                        const auto &it = *shopItems[i];
+                        const float y = cy + 58 + rowH * float(i);
+                        const bool on = i == shopRow;
+                        const bool owned = career.owns(it.id), worn = career::wearing(career, it);
+                        if (on)
+                            highlight(cx + 12, y, cw - 24, rowH - 2);
+                        else if (i + 1 < shopItems.size() && i + 1 != shopRow)
+                            dashed(cx + 24, cx + cw - 24, y + rowH - 1);
+                        // A swatch: the colour, or a dot for styles.
+                        const SDL_Color sw = it.color ? SDL_Color{Uint8(it.color >> 16), Uint8(it.color >> 8), Uint8(it.color), 255}
+                                                      : SDL_Color{58, 53, 46, 255};
+                        disc(cx + 42, y + 21, 12, 12, ink::rule, ink::rule, 20);
+                        if (it.color || it.value)
+                            disc(cx + 42, y + 21, 11, 11, sw, sw, 20);
+                        else
+                            disc(cx + 42, y + 21, 10, 10, ink::paper, ink::paper, 20);
+                        auto nm = on ? marker(24, ink::marker) : body(18, ink::pencil);
+                        nm.maxWidth = 360;
+                        text(cx + 68, y + (on ? 6 : 11), tr(it.name), nm);
+                        auto pr = body(15, worn ? SDL_Color{47, 122, 82, 255}
+                                           : owned ? SDL_Color{94, 87, 77, 255}
+                                           : career.cash >= it.price ? ink::marker : SDL_Color{150, 140, 122, 255});
+                        pr.align = Align::Right;
+                        text(cx + cw - 30, y + 13, worn ? tr("EQUIPPED") : owned ? tr("OWNED") : "$ " + grouped(it.price), pr);
+                    }
+                    {
+                        int have = 0;
+                        for (const auto &i : career::shop())
+                            have += career.owns(i.id);
+                        auto own = body(14, SDL_Color{111, 103, 91, 255});
+                        text(cx + 24, cy + 66 + rowH * float(rows) + 14, tr("{} / {} owned", have, int(career::shop().size())), own);
+                    }
+                    if (!shopItems.empty()) {
+                        const auto &sel = *shopItems[std::min(shopRow, shopItems.size() - 1)];
+                        auto cap = marker(24, ink::paper, -2);
+                        cap.align = Align::Center;
+                        text(930, 600, tr(sel.name) + (career.owns(sel.id) ? std::string() : "   $ " + grouped(sel.price)), cap);
+                        if (sel.kind == career::Item::Stage) {
+                            auto pv = body(15, ink::dim);
+                            pv.align = Align::Center;
+                            text(930, 634, tr("preview: fire columns in star power"), pv);
+                        }
+                        const bool owned = career.owns(sel.id);
+                        hints({{glyphAccept, tr(owned ? (sel.kind == career::Item::Stage ? "SWITCH ON / OFF" : "EQUIP") : "BUY")},
+                               {"<>", tr("CATEGORY")}, {"L R", tr("SECTION")}, {glyphBack, tr("BACK")}});
+                    }
                 }
                 if (ui - careerNewsAt < 6 && !careerNews.empty()) {
                     const float in = std::min(1.0f, float(ui - careerNewsAt) * 4);
@@ -5364,8 +5441,13 @@ int main(int argc, char **argv) {
                     n.align = Align::Center, n.maxWidth = 760;
                     text(640, 616, careerNews + (careerCash.empty() ? "" : "   " + careerCash), n);
                 }
-                if (!message.empty() && careerSetup < 0)
+                if (!message.empty() && careerSetup < 0 && screen != Screen::Shop)
                     text(60, 590, message, marker(22, messageInk(), -1));
+                if (!message.empty() && screen == Screen::Shop) {
+                    auto m = marker(22, messageInk(), -1);
+                    m.align = Align::Center;
+                    text(930, 640, message, m);
+                }
             } else if (screen == Screen::Battle) {
                 const auto &rv = duel::rivals();
                 const bool pvp = battleRow >= rv.size();
@@ -7295,6 +7377,10 @@ int main(int argc, char **argv) {
                         careerTier = size_t(std::atoi(t));
                     if (const char *r = std::getenv("SWITCH_HERO_ROW"))
                         careerSong = shopRow = size_t(std::atoi(r));
+                    if (const char *sec = std::getenv("SWITCH_HERO_SECTION"))
+                        shopSection = std::atoi(sec);
+                    if (const char *cat = std::getenv("SWITCH_HERO_CAT"))
+                        shopCat = std::atoi(cat);
                     screen = o == "shop" ? Screen::Shop : Screen::Career;
                 }
                 const int at = std::getenv("SWITCH_HERO_FRAMES") ? std::atoi(std::getenv("SWITCH_HERO_FRAMES")) : 120;

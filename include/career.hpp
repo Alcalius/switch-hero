@@ -45,14 +45,31 @@ struct Tier {
     Gig duel;               // the song of that duel
 };
 
+struct Career;
 struct Item {
     const char *id, *name; // name in English; translated for display
-    enum Kind { Guitar, Jacket, Stage } kind;
+    // Guitar and Jacket are colours (career.guitar / career.jacket); the rest
+    // dress the guitarist (career.avatar), Stage switches the fire columns.
+    enum Kind { Guitar, Jacket, Stage, Top, Pants, Shoes, Shape, Finish, Hair, Dye, Head, Glasses, Cut } kind;
     int price;
-    unsigned color; // 0xRRGGBB for guitars and jackets
+    unsigned color; // 0xRRGGBB where the item has a colour
+    int value = 0;  // the style it sets: a shape, finish, hair style, headwear, glasses or jacket cut
 };
 const std::vector<Item> &shop();
 const Item *findItem(const std::string &id);
+// The shop's sections and the categories in each, in screen order.
+struct ShopCategory {
+    const char *name;               // English; translated for display
+    std::vector<Item::Kind> kinds;  // what it lists
+};
+struct ShopSection {
+    const char *name;
+    std::vector<ShopCategory> categories;
+};
+const std::vector<ShopSection> &shopSections();
+// Whether the guitarist wears or plays this item now, and putting it on.
+bool wearing(const Career &career, const Item &item);
+void wear(Career &career, avatar::Avatar &look, const Item &item);
 
 struct Career {
     bool active = false;
