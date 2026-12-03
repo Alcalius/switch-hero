@@ -1256,12 +1256,22 @@ void dashed(float x1, float x2, float y, SDL_Color c = ink::rule) {
 // A vertical menu written on a J-card: numbered rows in marker, the selected
 // one swiped with highlighter, dimmed when it cannot be picked.
 void menu(float cx, float y, float spacing, const std::vector<std::string> &items, int selected, double ui,
-          float width = 440, float size = 34, const std::vector<bool> &enabled = {}) {
+          float width = 440, float size = 34, const std::vector<bool> &enabled = {}, const std::string &head = "",
+          const std::string &sub = "") {
     (void)ui;
     const int n = int(items.size());
-    const float left = cx - width / 2 - 24, top = y - spacing / 2 - 26, w = width + 48;
-    card(left, top, w, n * spacing + 40);
-    rect(left + 20, top + 16, w - 40, 2, ink::marker);
+    const float extra = head.empty() ? 0 : 26;
+    const float left = cx - width / 2 - 24, top = y - spacing / 2 - 26 - extra, w = width + 48;
+    card(left, top, w, n * spacing + 40 + extra);
+    if (!head.empty()) {
+        auto hs = stencil(16, ink::marker);
+        hs.outlineWidth = 0;
+        text(left + 22, top + 14, head, hs);
+        auto ss = body(13, ink::faint);
+        ss.align = Align::Right;
+        text(left + w - 22, top + 17, sub, ss);
+    }
+    rect(left + 20, top + 16 + extra, w - 40, 2, ink::marker);
     for (int i = 0; i < n; ++i) {
         const float cy = y + i * spacing;
         const bool on = i == selected, live = enabled.empty() || enabled[size_t(i)];
@@ -1301,7 +1311,7 @@ const std::array<std::pair<const char *, const char *>, 6> optionPages = {
     {"AUDIO / VIDEO SYNC", "calibrate if notes feel early or late"},
     {"CONTROLS", "fret buttons and controller test"},
     {"CUSTOMIZE", "highway and note colors"},
-    {"LANGUAGE", "English or Portuguese"}};
+    {"LANGUAGE", "English, Portuguese or Spanish"}};
 constexpr int CustomizePage = 4;
 std::vector<OptionRow> optionRows(int page, const Settings &s, bool confirmReset) {
     const std::string a = acceptGlyph(s.wiiGuitar);
@@ -4520,18 +4530,9 @@ int main(int argc, char **argv) {
                 const bool handheld = !platform::docked();
                 std::vector<bool> playLive = {true, !handheld, true, !handheld, true};
                 if (playMenu)
-                    menu(334, 312, 56, playItems, playRow, ui, 440, 32, playLive);
+                    menu(334, 318, 56, playItems, playRow, ui, 440, 32, playLive, "SIDE B", tr("game modes"));
                 else
-                    menu(334, 312, 56, topItems, topRow, ui, 440, 32);
-                {
-                    // Card header, written over the top rule's margin.
-                    auto side = stencil(16, ink::marker);
-                    side.outlineWidth = 0;
-                    text(110, 250, playMenu ? "SIDE B" : "SIDE A", side);
-                    auto what = body(13, ink::faint);
-                    what.align = Align::Right;
-                    text(554, 252, tr(playMenu ? "game modes" : "main menu"), what);
-                }
+                    menu(334, 318, 56, topItems, topRow, ui, 440, 32, {}, "SIDE A", tr("main menu"));
                 static const char *const playBlurbs[] = {"from the garage to the stadium",
                                                          "two to four players, one band, all the way to the Inferno",
                                                          "pick a song from your library",
@@ -5112,9 +5113,9 @@ int main(int argc, char **argv) {
                         const int best = scores.bestStars(entries[index].folder.filename().string());
                         if (best >= 0)
                             for (int i = 0; i < 5; ++i)
-                                star(cx + 190 + i * 20, cy - 16, 8, angle,
-                                     i < best ? SDL_Color{255, 196, 40, 255} : SDL_Color{104, 96, 86, 255},
-                                     {18, 18, 22, 255});
+                                star(cx + 196 + i * 19, cy - 14, 7.5f, angle,
+                                     i < best ? SDL_Color{201, 150, 20, 255} : SDL_Color{206, 196, 174, 255},
+                                     {0, 0, 0, 0});
                         auto name = marker(30, ink::marker, angle);
                         name.maxWidth = best >= 0 ? 460 : 520;
                         text(cx - 286, cy - 36, plainTitle(entries[index].name), name);

@@ -1605,8 +1605,14 @@ void star(float cx, float cy, float r, float angleDeg, SDL_Color fill, SDL_Color
         }
         return p;
     };
-    fan(pts(1.25f), {cx, cy}, edge, edge);
-    fan(pts(1), {cx - r * .2f, cy - r * .25f}, shade(fill, 1, 60), fill);
+    // Flat and clean: a soft drop shadow and one solid fill. `edge` only
+    // tints the shadow when it is lighter than black.
+    (void)edge;
+    std::vector<SDL_FPoint> sh = pts(1.05f);
+    for (auto &q : sh)
+        q.x += r * .08f, q.y += r * .14f;
+    fan(sh, {cx + r * .08f, cy + r * .14f}, {0, 0, 0, 70}, {0, 0, 0, 70});
+    fan(pts(1), {cx, cy}, fill, fill);
 }
 void sticker(float cx, float cy, float r, float angleDeg, SDL_Color fill, const std::string &label) {
     disc(cx + 4, cy + 6, r * 1.02f, r * 1.02f, {0, 0, 0, 140}, {0, 0, 0, 0});
@@ -1642,51 +1648,52 @@ void fretButton(float x, float y, size_t lane, const std::string &label) {
     }
 }
 void ledMeter(float x, float y, float w, float h, int segments, float fill, bool active, double time) {
-    rect(x - 6, y - 6, w + 12, h + 12, {6, 6, 8, 230});
-    rect(x - 6, y - 6, w + 12, 1, {120, 122, 134, 160});
-    const float gap = 3, seg = (w - gap * (segments - 1)) / segments;
-    const float pulse = active ? .7f + .3f * std::sin(float(time) * 12) : 1;
-    for (int i = 0; i < segments; ++i) {
-        float sx = x + i * (seg + gap);
-        bool lit = fill * segments > i + .01f;
-        SDL_Color c = mix({40, 150, 255, 255}, {220, 250, 255, 255}, float(i) / (segments - 1));
-        if (lit) {
-            glow(sx + seg / 2, y + h / 2, seg * 3, h * 3, alpha(c, .35f * pulse));
-            rect(sx, y, seg, h, alpha(c, pulse));
-            rect(sx, y, seg, h * .35f, {255, 255, 255, 60});
-        } else
-            rect(sx, y, seg, h, {26, 30, 40, 255});
+    // A slim track with a solid fill, notched into segments.
+    const SDL_Color track = {43, 39, 35, 235}, border = {68, 62, 54, 255};
+    rect(x - 3, y - 3, w + 6, h + 6, track);
+    rect(x - 3, y - 3, w + 6, 1, border), rect(x - 3, y + h + 2, w + 6, 1, border);
+    rect(x - 3, y - 3, 1, h + 6, border), rect(x + w + 2, y - 3, 1, h + 6, border);
+    const float pulse = active ? .78f + .22f * std::sin(float(time) * 10) : 1;
+    const float f = std::clamp(fill, 0.0f, 1.0f);
+    const SDL_Color c = active ? mix(ink::power, {255, 255, 255, 255}, .25f) : ink::power;
+    if (f > 0) {
+        if (active)
+            glow(x + w * f / 2, y + h / 2, w * f + 40, h * 4, alpha(c, .35f * pulse));
+        rect(x, y, w * f, h, alpha(c, pulse));
+        rect(x, y, w * f, std::max(1.0f, h * .3f), {255, 255, 255, 50});
     }
+    // Segment notches; a filled-up segment reads at a glance.
+    for (int i = 1; i < segments; ++i)
+        rect(x + w * float(i) / segments - 1, y, 2, h, track);
 }
 
 void rockMeter(float x, float y, float w, float h, float value, double time, bool danger) {
-    const float pulse = danger ? .55f + .45f * std::sin(float(time) * 14) : 1;
-    rect(x - 7, y - 7, w + 14, h + 14, {6, 6, 8, 235});
-    rect(x - 7, y - 7, w + 14, 1, {130, 132, 146, 150});
-    // Zones run red at the bottom through amber to green at the top.
-    const int cells = 26;
-    for (int i = 0; i < cells; ++i) {
-        float t = 1 - float(i) / (cells - 1); // 0 at the bottom
-        SDL_Color zone = t < .28f ? SDL_Color{226, 34, 34, 255}
-                                  : t < .62f ? mix({236, 150, 30, 255}, {240, 210, 40, 255}, (t - .28f) / .34f)
-                                             : SDL_Color{92, 226, 74, 255};
-        const bool lit = value >= t - .5f / cells;
-        float cy = y + h * float(i) / cells, ch = h / cells - 2;
-        if (lit) {
-            if (t < .28f)
-                zone = alpha(zone, pulse);
-            glow(x + w / 2, cy + ch / 2, w * 2.4f, ch * 3, alpha(zone, .3f));
-            rect(x, cy, w, ch, zone);
-            rect(x, cy, w * .34f, ch, {255, 255, 255, 46});
-        } else
-            rect(x, cy, w, ch, alpha(zone, .22f));
-    }
-    // Needle riding the current value.
-    const float ny = y + h * (1 - std::clamp(value, 0.0f, 1.0f));
-    glow(x + w / 2, ny, w * 3, 30, alpha(danger ? SDL_Color{255, 60, 60, 255} : ink::chrome, .5f * pulse));
-    quad({x - 11, ny - 9}, {x + 1, ny}, {x - 11, ny + 9}, {x - 15, ny}, ink::chrome);
-    quad({x + w + 11, ny - 9}, {x + w - 1, ny}, {x + w + 11, ny + 9}, {x + w + 15, ny}, ink::chrome);
-    rect(x, ny - 1.5f, w, 3, alpha(ink::chrome, .9f));
+    const float pulse = danger ? .5f + .5f * std::sin(float(time) * 12) : 0;
+    const SDL_Color red = {232, 72, 60, 255}, yellow = ink::acid, green = {122, 211, 168, 255};
+    const SDL_Color track = {43, 39, 35, 235};
+    const SDL_Color border = danger ? mix({68, 62, 54, 255}, red, pulse) : SDL_Color{68, 62, 54, 255};
+    rect(x - 4, y - 4, w + 8, h + 8, track);
+    rect(x - 4, y - 4, w + 8, 2, border), rect(x - 4, y + h + 2, w + 8, 2, border);
+    rect(x - 4, y - 4, 2, h + 8, border), rect(x + w + 2, y - 4, 2, h + 8, border);
+    // Faint zones: red at the bottom, yellow in the middle, green on top.
+    rect(x, y, w, h * .38f, alpha(green, .14f));
+    rect(x, y + h * .38f, w, h * .34f, alpha(yellow, .12f));
+    rect(x, y + h * .72f, w, h * .28f, alpha(red, .16f));
+    // Solid fill up to the value, in the colour of the zone it reaches.
+    const float v = std::clamp(value, 0.0f, 1.0f);
+    const SDL_Color c = v < .28f ? red : v < .62f ? yellow : green;
+    const float fh = h * v;
+    if (danger)
+        glow(x + w / 2, y + h - fh / 2, w * 3, fh + 40, alpha(red, .25f * pulse));
+    rect(x, y + h - fh, w, fh, c);
+    rect(x, y + h - fh, w * .3f, fh, {255, 255, 255, 40});
+    for (int i = 1; i < 10; ++i)
+        rect(x, y + h * float(i) / 10 - 1, w, 2, track);
+    // The marker: a cream bar across the track with notches either side.
+    const float ny = y + h - fh;
+    rect(x - 8, ny - 2, w + 16, 4, ink::paper);
+    quad({x - 16, ny - 7}, {x - 8, ny}, {x - 16, ny + 7}, {x - 16, ny}, ink::paper);
+    quad({x + w + 16, ny - 7}, {x + w + 8, ny}, {x + w + 16, ny + 7}, {x + w + 16, ny}, ink::paper);
 }
 // ---------------------------------------------------------------- highway
 void prepareGems() {
