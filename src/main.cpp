@@ -1686,6 +1686,9 @@ int main(int argc, char **argv) {
         // Attacks in multiplayer, per board: the one it is under, the ones in hand.
         std::array<duel::Effect, Controller::maxPlayers> seatFx{};
         std::array<int, Controller::maxPlayers> seatArmed{};
+        // The attacks each battler holds, oldest first: rolled when a star
+        // phrase arms one, so the player sees what they are about to throw.
+        std::array<std::array<duel::Attack, 2>, Controller::maxPlayers> seatHand{};
         std::array<duel::Attack, Controller::maxPlayers> seatThrown{};
         std::array<double, Controller::maxPlayers> seatThrownAt{}, seatStruckAt{};
         std::array<uint8_t, Controller::maxPlayers> seatLastFrets{};
@@ -1966,6 +1969,12 @@ int main(int argc, char **argv) {
         int mainRow = 0, pauseRow = 0, resultRow = 0, optionsPage = -1, optionsTop = 0;
         // The main menu and its Play page (see Screen::Main in the input handling).
         bool playMenu = false;
+        // Multiplayer's own page: versus, knockout, or a one-on-one duel.
+        bool multiMenu = false;
+        int multiRow = 0;
+        // Knockout versus: a player whose meter empties is out. A duel is a
+        // two-player battle with attacks, side by side.
+        bool versusKO = false, duelPvp = false;
         int topRow = 0, playRow = 0;
         std::string downloadNote; // why the downloads were opened, when Career sent the player there
         bool confirmReset = false;
@@ -2532,6 +2541,9 @@ int main(int argc, char **argv) {
         // Multiplayer attacks: a band throws at the rival, battlers at each other.
         auto throwAttack = [&](size_t i, double time) {
             --seatArmed[i];
+            // The oldest attack in hand goes first.
+            const duel::Attack held = seatHand[i][0];
+            seatHand[i][0] = seatHand[i][1], seatHand[i][1] = duel::Attack::None;
             if (multiMode == MultiMode::BandDuel && duelState) {
                 duelState->armed = 1;
                 seatThrown[i] = duelState->fire(time), seatThrownAt[i] = time;
@@ -2550,7 +2562,7 @@ int main(int argc, char **argv) {
             if (target < 0)
                 return;
             duel::Effect e;
-            e.kind = duel::pickAttack(uint64_t(time * 1000) * 4 + i);
+            e.kind = held != duel::Attack::None ? held : duel::pickAttack(uint64_t(time * 1000) * 4 + i);
             e.from = time, e.until = time + duel::Duel::attackLife;
             if (e.kind == duel::Attack::String)
                 e.lane = int(uint64_t(time * 977) % 3), e.presses = duel::Duel::stringPresses,
@@ -2666,6 +2678,8 @@ int main(int argc, char **argv) {
                 // Band rules, attacks and the rival, for the modes that have them.
                 multi->band = multiMode == MultiMode::Band || multiMode == MultiMode::BandDuel;
                 seatFx.fill(duel::Effect{}), seatArmed.fill(0), seatThrown.fill(duel::Attack::None);
+                for (auto &h : seatHand)
+                    h.fill(duel::Attack::None);
                 seatThrownAt.fill(-1e9), seatStruckAt.fill(-1e9), seatLastFrets.fill(0), seatStars.fill(0), seatFrom.fill(-1);
                 lastRivalStrike = -1e9, bandStarsNow = 0, battleWinner = -1, duelOutcome = 0;
                 duelState.reset();
@@ -3055,6 +3069,31 @@ int main(int argc, char **argv) {
                     audio.playSfx(Sfx::Select, .7f);
                     screen = Screen::Main;
                 }
+            } else if (screen == Screen::Main && multiMenu) {
+                if (up || down) {
+                    multiRow = (multiRow + 3 + (down ? 1 : -1)) % 3;
+                    audio.playSfx(Sfx::Move);
+                }
+                if (back) {
+                    multiMenu = false;
+                    audio.playSfx(Sfx::Back);
+                    message.clear();
+                } else if (accept) {
+                    if (!platform::docked()) {
+                        audio.playSfx(Sfx::Back);
+                        message = tr("Multiplayer needs the console in its dock");
+                    } else {
+                        audio.playSfx(Sfx::Select, .7f);
+                        message.clear();
+                        careerRun = false, duelRun = false, battleRun = false, practiceMode = false;
+                        versusKO = multiRow == 1, duelPvp = multiRow == 2;
+                        multiMode = duelPvp ? MultiMode::Battle : MultiMode::Versus;
+                        multiplayer = true;
+                        // Players first, the song after.
+                        lobbyFirst = true;
+                        openLobby();
+                    }
+                }
             } else if (screen == Screen::Main) {
                 // Two levels: the main menu (play, practice, download, options, quit)
                 // and its Play page (career, band career, quickplay, multiplayer,
@@ -3091,7 +3130,7 @@ int main(int argc, char **argv) {
                 }
                 if (fire) {
                     careerRun = false, duelRun = false, battleRun = false, multiMode = MultiMode::Versus;
-                    lobbyFirst = false;
+                    lobbyFirst = false, versusKO = false, duelPvp = false;
                     const int playable = int(std::count_if(entries.begin(), entries.end(),
                                                            [](const auto &e) { return e.error.empty(); }));
                     if (mainRow <= 1 && playable < career::minimumSongs) {
@@ -3125,13 +3164,10 @@ int main(int argc, char **argv) {
                             audio.playSfx(Sfx::Back);
                             message = tr("Multiplayer needs the console in its dock");
                         } else {
+                            // Versus, knockout or duel, on a page of their own.
                             audio.playSfx(Sfx::Select, .7f);
                             message.clear();
-                            practiceMode = false;
-                            multiplayer = true;
-                            // Players first, the song after.
-                            lobbyFirst = true;
-                            openLobby();
+                            multiMenu = true, multiRow = 0;
                         }
                     } else if (mainRow == 5) {
                         audio.playSfx(Sfx::Select, .7f);
@@ -3345,7 +3381,7 @@ int main(int argc, char **argv) {
                             audio.playSfx(Sfx::Select);
                             if (bandCareer) {
                                 // The band picks its parts in the lobby, then plays together.
-                                duelRun = false, multiplayer = true, lobbyFirst = false;
+                                duelRun = false, multiplayer = true, lobbyFirst = false, versusKO = false, duelPvp = false;
                                 multiMode = isDuel ? MultiMode::BandDuel : MultiMode::Band;
                                 openLobby();
                             } else
@@ -3383,7 +3419,7 @@ int main(int argc, char **argv) {
                         audio.playSfx(Sfx::Select, .7f);
                         message.clear();
                         multiplayer = true, multiMode = MultiMode::Battle, battleRun = true, duelRun = false;
-                        lobbyFirst = true;
+                        lobbyFirst = true, versusKO = false, duelPvp = false;
                         openLobby();
                     } else if (!battleOpen(r)) {
                         audio.playSfx(Sfx::Back);
@@ -3409,7 +3445,7 @@ int main(int argc, char **argv) {
                             message.clear();
                             audio.playSfx(Sfx::Select);
                             if (together) {
-                                multiplayer = true, duelRun = false, multiMode = MultiMode::BandDuel, lobbyFirst = false;
+                                multiplayer = true, duelRun = false, multiMode = MultiMode::BandDuel, lobbyFirst = false, versusKO = false, duelPvp = false;
                                 openLobby();
                             } else {
                                 multiplayer = false, duelRun = true, multiMode = MultiMode::Versus;
@@ -3545,6 +3581,8 @@ int main(int argc, char **argv) {
                                          (p == 0 && key(SDL_SCANCODE_RETURN)),
                                pBack = seatBack(settings.wiiGuitar, hit, redFret) || (p == 0 && key(SDL_SCANCODE_ESCAPE));
                     auto &seat = seats[p];
+                    if (duelPvp && p >= 2)
+                        continue; // a duel is one on one
                     if (!seat.joined) {
                         // Player one cannot leave: backing out of the lobby is
                         // theirs, and an empty lobby has nothing to go back to.
@@ -3604,6 +3642,7 @@ int main(int argc, char **argv) {
                             multi.reset();
                             if (lobbyFirst) {
                                 multiplayer = false;
+                                multiMenu = !battleRun;
                                 screen = battleRun ? Screen::Battle : Screen::Main;
                             } else
                                 screen = careerRun || battleRun ? multiHome() : Screen::Library;
@@ -4298,6 +4337,8 @@ int main(int argc, char **argv) {
                         if (attacking)
                             while (p.power >= .25) { // each star phrase arms an attack instead
                                 p.power -= .25;
+                                if (seatArmed[i] < 2)
+                                    seatHand[i][size_t(seatArmed[i])] = duel::pickAttack(uint64_t(time * 1000) * 7 + i * 31 + size_t(seatArmed[i]));
                                 seatArmed[i] = std::min(2, seatArmed[i] + 1);
                             }
                         // One screech per fumble, and the rate limit is shared:
@@ -4334,11 +4375,11 @@ int main(int argc, char **argv) {
                             audio.playSfx(Sfx::Count, .8f);
                         }
                     }
-                    if (multiMode != MultiMode::Versus)
+                    if (multiMode != MultiMode::Versus || versusKO)
                         multi->outRules(time, multiMode == MultiMode::Band);
                     const bool failedBand = multi->band && multi->bandFailed;
                     const bool decided = (duelState && duelState->rivalOut()) ||
-                                         (multiMode == MultiMode::Battle && multi->standing() <= 1);
+                                         ((multiMode == MultiMode::Battle || versusKO) && multi->standing() <= 1);
                     if (auto e = audio.error(); !e.empty()) {
                         audio.pause(true);
                         screen = Screen::Paused;
@@ -4968,6 +5009,12 @@ int main(int argc, char **argv) {
                     text(90, 122, "HERO", title);
                     auto tag = marker(28, yellow, -6);
                     text(384, 150, tr("burned mixtape vol. 1"), tag);
+                } else if (multiMenu) {
+                    text(90, 44, tr("MULTIPLAYER"), stencil(72, ink::paper));
+                    text(96, 134, tr("same couch, same song"), marker(26, yellow, -4));
+                    auto brand = stencil(20, ink::faint);
+                    brand.align = Align::Right, brand.outlineWidth = 0;
+                    text(1190, 60, "SWITCH HERO", brand);
                 } else {
                     text(90, 44, tr("PLAY"), stencil(84, ink::paper));
                     text(330, 80, tr("pick your gig"), marker(28, yellow, -6));
@@ -4979,7 +5026,11 @@ int main(int argc, char **argv) {
                 const std::vector<std::string> playItems = {tr("CAREER"), tr("BAND CAREER"), tr("QUICKPLAY"), tr("MULTIPLAYER"), tr("BATTLE")};
                 const bool handheld = !platform::docked();
                 std::vector<bool> playLive = {true, !handheld, true, !handheld, true};
-                if (playMenu)
+                const std::vector<std::string> multiItems = {tr("VERSUS"), tr("KNOCKOUT"), tr("DUEL")};
+                if (multiMenu)
+                    menu(334, 318, 56, multiItems, multiRow, ui, 440, 32, {!handheld, !handheld, !handheld}, "SIDE C",
+                         tr("multiplayer"));
+                else if (playMenu)
                     menu(334, 318, 56, playItems, playRow, ui, 440, 32, playLive, "SIDE B", tr("game modes"));
                 else
                     menu(334, 318, 56, topItems, topRow, ui, 440, 32, {}, "SIDE A", tr("main menu"));
@@ -4991,7 +5042,36 @@ int main(int argc, char **argv) {
                 static const char *const topBlurbs[] = {"career, band, quickplay, multiplayer and battle",
                                                         "loop a section until you nail it", "grab charts from chorus encore",
                                                         "controls, calibration and gameplay", "back to the homebrew menu"};
-                if (playMenu) {
+                if (multiMenu) {
+                    // The selected way to play, on the same taped-down note.
+                    static const char *const who[] = {"2-4 PLAYERS", "2-4 PLAYERS", "2 PLAYERS"};
+                    static const char *const blurbs[] = {
+                        "friendly: nobody gets kicked out, the best score wins",
+                        "fail out and you're done: the last one standing wins",
+                        "one on one: collect attacks and knock your rival out"};
+                    static const char *const rules[3][3] = {{"no knockouts", "highest score wins", "star power doubles points"},
+                                                            {"empty meter = out", "last one standing", "no rescues"},
+                                                            {"attacks instead of star power", "attacks drain the rival's meter", "knockout wins on the spot"}};
+                    const float nx = 700, ny = 196, nw = 490, nh = 300;
+                    card(nx, ny, nw, nh, ink::paperLight);
+                    rect(nx + 180, ny - 14, 130, 28, alpha(yellow, .8f));
+                    char head[48];
+                    std::snprintf(head, sizeof head, "TRACK %02d  /  %s", multiRow + 1, tr(who[multiRow]));
+                    text(nx + 36, ny + 34, head, body(14, ink::faint));
+                    auto big = marker(54, ink::marker);
+                    big.maxWidth = nw - 72;
+                    text(nx + 36, ny + 58, multiItems[size_t(multiRow)], big);
+                    wrapText(nx + 38, ny + 136, nw - 76, tr(blurbs[multiRow]), 18, ink::pencil);
+                    for (int k = 0; k < 3; ++k) {
+                        const float ry = ny + 214 + float(k) * 26;
+                        disc(nx + 44, ry + 8, 4, 4, ink::blood, ink::blood, 10);
+                        text(nx + 58, ry, tr(rules[multiRow][k]), body(15, ink::marker));
+                    }
+                    if (multiRow == 2)
+                        sticker(nx + nw - 54, ny + 62, 36, 10, ink::blood, tr("NEW"));
+                    if (handheld)
+                        sticker(nx + nw - 50, ny + nh - 40, 34, -10, ink::blood, tr("DOCK"));
+                } else if (playMenu) {
                     // The selected mode on a taped-down note.
                     static const char *const players[] = {"1 PLAYER", "2-4 PLAYERS", "1 PLAYER", "2-4 PLAYERS", "SOLO OR 2-4"};
                     const float nx = 700, ny = 210, nw = 490, nh = 250;
@@ -5044,14 +5124,14 @@ int main(int argc, char **argv) {
                 }
                 {
                     auto blurb = body(17, ink::dim);
-                    const bool dockWarn = playMenu && !playLive[size_t(playRow)];
+                    const bool dockWarn = (playMenu && !playLive[size_t(playRow)]) || (multiMenu && handheld);
                     if (dockWarn || !playMenu)
                         text(92, 610, dockWarn ? tr("dock the console to play multiplayer") : tr(topBlurbs[topRow]), blurb);
                 }
                 if (!message.empty())
                     text(92, 640, message, marker(22, messageInk(), -1));
                 hints({{glyphAccept, tr("SELECT")}, {glyphBack, tr(playMenu ? "BACK" : "QUIT")}});
-                if (!playMenu) {
+                if (!playMenu && !multiMenu) {
                     // The author's signature, scrawled in the corner of the mixtape,
                     // and the credit for this look under it.
                     auto sign = marker(32, ink::paper, -4);
@@ -6664,13 +6744,17 @@ int main(int argc, char **argv) {
                     else if (multiMode == MultiMode::BandDuel && duelRival >= 0)
                         mode = std::string(tr("VS")) + " " + duel::rivals()[size_t(duelRival)].name;
                     else if (multiMode == MultiMode::Battle)
-                        mode = tr("PLAYER VS PLAYER");
+                        mode = tr(duelPvp ? "DUEL" : "PLAYER VS PLAYER");
+                    else if (versusKO)
+                        mode = tr("KNOCKOUT");
                     auto h = stencil(64);
                     h.maxWidth = 760;
                     text(64, 30, mode, h);
                     const float after = 64 + std::min(760.0f, measure(mode, Face::Stencil, 64)) + 22;
                     text(after, 58,
-                         tr(multiMode == MultiMode::Battle     ? "last one standing"
+                         tr(duelPvp                            ? "one on one, with attacks"
+                            : versusKO                         ? "fail out and you're done"
+                            : multiMode == MultiMode::Battle   ? "last one standing"
                             : multiMode == MultiMode::BandDuel ? "beat the rival together"
                             : multiMode == MultiMode::Band     ? "one band, one meter"
                                                                : "get the band together"),
@@ -6693,8 +6777,14 @@ int main(int argc, char **argv) {
                     for (float t = 0; t < h; t += 14)
                         rect(x, y + t, 2, std::min(8.0f, h - t), c), rect(x + w - 2, y + t, 2, std::min(8.0f, h - t), c);
                 };
-                for (size_t p = 0; p < seats.size(); ++p) {
-                    const float x = 72 + float(p) * (cw + gap), y = top;
+                if (duelPvp) {
+                    // Two cards facing off.
+                    auto vs = stencil(56, ink::acid);
+                    vs.align = Align::Center;
+                    text(640, top + ch / 2 - 40, tr("VS"), vs);
+                }
+                for (size_t p = 0; p < (duelPvp ? size_t(2) : seats.size()); ++p) {
+                    const float x = duelPvp ? 640 - cw - 60 + float(p) * (cw + 120) : 72 + float(p) * (cw + gap), y = top;
                     const auto &seat = seats[p];
                     const bool pad = controller.connected(p);
                     if (!seat.joined) {
@@ -6913,7 +7003,19 @@ int main(int argc, char **argv) {
                             const float pulse = .6f + .4f * std::abs(std::sin(ui * 6));
                             auto a = stencil(34, {255, 255, 255, 255}, {120, 220, 255, 255});
                             a.glow = alpha(ink::power, .7f * pulse);
-                            text(46, 352, tr("ATTACK READY x{}", seatArmed[i]), a);
+                            if (multiMode == MultiMode::Battle) {
+                                // What is in hand, the next throw first.
+                                text(46, 352, tr("STAR POWER THROWS"), body(20, ink::dim));
+                                for (int k = 0; k < seatArmed[i] && k < 2; ++k) {
+                                    auto h = stencil(k ? 26 : 34, {255, 255, 255, 255});
+                                    if (k == 0)
+                                        h.glow = alpha(ink::power, .7f * pulse);
+                                    else
+                                        h.top = h.bottom = ink::dim;
+                                    text(46, 382 + float(k) * 44, tr(duel::attackName(seatHand[i][size_t(k)])), h);
+                                }
+                            } else
+                                text(46, 352, tr("ATTACK READY x{}", seatArmed[i]), a);
                         }
                         if (time - seatThrownAt[i] < 2 && seatThrown[i] != duel::Attack::None) {
                             auto t = stencil(40, {200, 255, 120, 255}, {60, 160, 40, 255});
@@ -6929,7 +7031,8 @@ int main(int argc, char **argv) {
                         text(640, 250, tr("OUT"), o);
                         auto w = marker(34, ink::white, -2);
                         w.align = Align::Center;
-                        text(640, 400, tr(multiMode == MultiMode::Battle ? "knocked out of the battle"
+                        text(640, 400, tr(multiMode == MultiMode::Battle ? (duelPvp ? "knocked out of the duel" : "knocked out of the battle")
+                                          : versusKO ? "knocked out: watch the rest"
                                           : multiMode == MultiMode::BandDuel ? "a bandmate's attack brings you back"
                                                                              : "a bandmate's star power brings you back"),
                              w);
@@ -7030,6 +7133,54 @@ int main(int argc, char **argv) {
                     rect(976, 54, 276 * progress, 3, ink::chrome);
                     glow(976 + 276 * progress, 55, 26, 26, alpha(ink::blood, .9f));
                 }
+
+                if (duelPvp && n == 2 && (screen == Screen::Playing || screen == Screen::Countdown)) {
+                    // The duel gauge between the two boards: each side its player's colour, the
+                    // needle leaning to whoever has the fuller rock meter.
+                    const size_t sa = lobbySeats.size() > 0 ? lobbySeats[0] : 0, sb = lobbySeats.size() > 1 ? lobbySeats[1] : 1;
+                    static const SDL_Color seatInk[4] = {{72, 186, 96, 255}, {226, 72, 60, 255}, {250, 196, 48, 255}, {70, 138, 226, 255}};
+                    const SDL_Color ca = seatInk[sa % 4], cb = seatInk[sb % 4];
+                    const float gx = 640, gy = 160, r = 60;
+                    // A shield of cream paper with a dark rim.
+                    quad({gx - 104, 84}, {gx + 104, 84}, {gx + 80, 196}, {gx - 80, 196}, {10, 9, 8, 230});
+                    quad({gx - 98, 89}, {gx + 98, 89}, {gx + 76, 191}, {gx - 76, 191}, ink::paper);
+                    // The dial: twelve ticks a side.
+                    for (int k = 0; k < 24; ++k) {
+                        const float a0 = 3.14159265f * (1 + float(k) / 24), a1 = 3.14159265f * (1 + float(k + 1) / 24);
+                        const SDL_Color c = k < 12 ? ca : cb;
+                        quad({gx + std::cos(a0) * r, gy + std::sin(a0) * r}, {gx + std::cos(a1) * r, gy + std::sin(a1) * r},
+                             {gx + std::cos(a1) * (r - 16), gy + std::sin(a1) * (r - 16)},
+                             {gx + std::cos(a0) * (r - 16), gy + std::sin(a0) * (r - 16)}, k % 2 ? mix(c, {255, 255, 255, 255}, .2f) : c);
+                    }
+                    const auto &pa = (*multi)[0], &pb = (*multi)[1];
+                    static float shown = 0; // eased, so the needle swings rather than jumps
+                    const float balance = std::clamp(float(pa.meter - pb.meter), -1.0f, 1.0f);
+                    shown += (balance - shown) * .12f;
+                    const float ang = 3.14159265f * (1.5f - shown * .45f);
+                    thickLine(gx, gy, gx + std::cos(ang) * (r - 4), gy + std::sin(ang) * (r - 4), 4, ink::marker);
+                    disc(gx, gy, 8, 8, ink::marker, ink::pencil, 16);
+                    auto vs = stencil(20, ink::marker);
+                    vs.align = Align::Center, vs.outlineWidth = 0;
+                    text(gx, gy + 10, tr("VS"), vs);
+                    auto pl = stencil(16, ink::paper);
+                    pl.align = Align::Center;
+                    text(gx - 170, 162, "P" + std::to_string(sa + 1), pl);
+                    text(gx + 170, 162, "P" + std::to_string(sb + 1), pl);
+                    // Each side's attacks in hand, as slots beside the gauge.
+                    for (size_t side = 0; side < 2; ++side)
+                        for (int k = 0; k < 2; ++k) {
+                            const bool full = k < seatArmed[side];
+                            const float sx = side == 0 ? gx - 150 - float(k) * 40 : gx + 150 + float(k) * 40, sy = 140;
+                            rect(sx - 16, sy - 16, 32, 32, {10, 9, 8, 220});
+                            rect(sx - 13, sy - 13, 26, 26, full ? (side == 0 ? ca : cb) : SDL_Color{60, 55, 48, 255});
+                            if (full) {
+                                static const char *const glyph[] = {"", "L", "O", "B", "S"};
+                                auto g = stencil(18, ink::paperLight);
+                                g.align = Align::Center, g.outlineWidth = 0;
+                                text(sx, sy - 12, glyph[int(seatHand[side][size_t(k)])], g);
+                            }
+                        }
+                }
                 if ((multi->band || duelState) && (screen == Screen::Playing || screen == Screen::Countdown)) {
                     // The band's one meter along the bottom; in a duel, pulling against the rival's.
                     const float bw = 560, x0 = 640 - bw / 2, y0 = H - 40;
@@ -7115,11 +7266,11 @@ int main(int argc, char **argv) {
                         rect(0, 0, W, H, {14, 12, 10, 175});
                     }
                     // The heading: who won, or how the band did.
-                    std::string title = tr("FINAL STANDINGS"), tagline = tr("who rocked hardest");
+                    std::string title = tr("FINAL STANDINGS"), tagline = tr(versusKO ? "fail out and you're done" : "who rocked hardest");
                     if (multiMode == MultiMode::Battle && battleWinner >= 0) {
                         const size_t w = size_t(battleWinner);
                         title = tr("PLAYER {} WINS!", (w < lobbySeats.size() ? lobbySeats[w] : w) + 1);
-                        tagline = tr("last one standing");
+                        tagline = tr(duelPvp ? "won the duel" : "last one standing");
                     } else if (multiMode == MultiMode::BandDuel) {
                         const auto &rv = duel::rivals()[size_t(duelRival)];
                         title = tr(duelOutcome > 0 ? "VICTORY!" : "DEFEAT");
@@ -7150,6 +7301,14 @@ int main(int argc, char **argv) {
                     static const char *const places[4] = {"1st", "2nd", "3rd", "4th"};
                     static const SDL_Color placeInk[4] = {{214, 150, 20, 255}, {120, 124, 134, 255}, {170, 104, 52, 255}, {120, 111, 98, 255}};
                     auto board = multi->standings();
+                    if (versusKO) {
+                        // Knockout: those still standing first, then by score.
+                        std::stable_sort(board.begin(), board.end(), [&](const auto &a, const auto &b) {
+                            return std::make_tuple(!multi->isOut(a.player), a.score) > std::make_tuple(!multi->isOut(b.player), b.score);
+                        });
+                        for (size_t r = 0; r < board.size(); ++r)
+                            board[r].rank = int(r) + 1;
+                    }
                     if (multiMode == MultiMode::Battle) {
                         // A battle is won by staying in: the winner, those still standing, then the knocked out.
                         std::stable_sort(board.begin(), board.end(), [&](const auto &a, const auto &b) {
@@ -7860,10 +8019,11 @@ int main(int argc, char **argv) {
                     }
                     if (o == "multi") {
                         const std::string m = std::getenv("SWITCH_HERO_MULTI") ? std::getenv("SWITCH_HERO_MULTI") : "band";
-                        multiMode = m == "duel" ? MultiMode::BandDuel : m == "battle" ? MultiMode::Battle
+                        duelPvp = m == "duelpvp", versusKO = m == "ko";
+                        multiMode = m == "duel" ? MultiMode::BandDuel : m == "battle" || duelPvp ? MultiMode::Battle
                                   : m == "versus" ? MultiMode::Versus : MultiMode::Band;
                         careerRun = multiMode == MultiMode::Band || multiMode == MultiMode::BandDuel,
-                        battleRun = multiMode == MultiMode::Battle;
+                        battleRun = multiMode == MultiMode::Battle && !duelPvp;
                         careerTier = multiMode == MultiMode::BandDuel ? career.tiers.size() - 1 : std::min<size_t>(careerTier, 3);
                         duelRival = multiMode == MultiMode::BandDuel ? career.tiers.back().rival : -1;
                         std::string want = std::getenv("SWITCH_HERO_SONG") ? std::getenv("SWITCH_HERO_SONG") : "";
@@ -7903,7 +8063,8 @@ int main(int argc, char **argv) {
                         e.kind = f == "lefty" ? duel::Attack::Lefty : f == "speed" ? duel::Attack::Speed
                                : f == "blackout" ? duel::Attack::Blackout : duel::Attack::String;
                         e.from = 0, e.until = 1e9, e.lane = 1, e.presses = 4, seatFrom[0] = duelState ? -1 : 1;
-                        seatArmed[1] = 2;
+                        seatArmed[1] = 2, seatArmed[0] = 1;
+                        seatHand[1] = {duel::Attack::Speed, duel::Attack::String}, seatHand[0][0] = duel::Attack::Blackout;
                     }
                     if (duelState)
                         duelState->rivalMeter = std::min(duelState->rivalMeter, .42);
@@ -7971,6 +8132,9 @@ int main(int argc, char **argv) {
                     } else if (o == "lobby") {
                         // SWITCH_HERO_FIRST: players before the song; SWITCH_HERO_PLAYERS=n seats taken.
                         multiplayer = true, lobbyFirst = std::getenv("SWITCH_HERO_FIRST") != nullptr;
+                        duelPvp = std::getenv("SWITCH_HERO_DUELPVP") != nullptr, versusKO = std::getenv("SWITCH_HERO_KO") != nullptr;
+                        if (duelPvp)
+                            multiMode = MultiMode::Battle;
                         openLobby();
                         const int taken = std::getenv("SWITCH_HERO_PLAYERS") ? std::atoi(std::getenv("SWITCH_HERO_PLAYERS")) : 1;
                         for (int p = 1; p < std::clamp(taken, 1, 4); ++p) {
@@ -8008,6 +8172,8 @@ int main(int argc, char **argv) {
                 if (frames == 0 && o == "menu")
                     screen = Screen::Main, mainRow = std::getenv("SWITCH_HERO_ROW") ? std::atoi(std::getenv("SWITCH_HERO_ROW")) : 1,
                     topRow = playRow = std::clamp(mainRow, 0, 4), playMenu = std::getenv("SWITCH_HERO_PLAY") != nullptr;
+                    if (const char *mm = std::getenv("SWITCH_HERO_MULTIMENU"))
+                        playMenu = multiMenu = true, multiRow = std::clamp(std::atoi(mm), 0, 2);
                 else if (frames == 0 && (screen == Screen::Main || screen == Screen::Language) && o != "library" && o != "slots" && o != "play" &&
                          o != "options" && o != "select" && o != "sections" && o != "lobby" && o != "pause" && o != "results") {
                     if (o == "setup" || o == "character") {
