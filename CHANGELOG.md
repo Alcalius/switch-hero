@@ -16,6 +16,13 @@
 - Awards, venue posters, promoter notes and a band book; band name on the kick drum.
 - Song list built around the album cover, random song on L; concert hall
   behind split screen; lyrics moved up.
+- Multiplayer page: friendly Versus, Knockout (an empty meter puts you out) and a
+  new one-on-one Duel with attacks in hand and a gauge between the boards.
+- Players join and pick their part, difficulty, highway and note colours before
+  the song, each with a live preview; podium results with stats and bragging tags.
+- A welcome guide on first start: get songs, calibrate, play.
+- Softer menu sounds (a clean guitar) and a quiet lo-fi loop behind the menus,
+  with its own volume in Options > Audio.
 
 ## 0.4
 

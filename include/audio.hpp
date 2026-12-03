@@ -47,6 +47,10 @@ class Audio {
     std::atomic<bool> paused{true}, failed{false}, duckGuitar{false}, silent{false};
     // songGain fades the song channel (previews); the volumes are the player's.
     std::atomic<float> songGain{1}, musicVolume{1}, sfxVolume{1};
+    // The menus' background loop: how loud, and whether the screen wants it.
+    // It fades out by itself whenever the song channel is playing.
+    std::atomic<float> menuVolume{.6f};
+    std::atomic<bool> menuWanted{false};
     bool guitarStem = false;
     std::string failure;
     double leadIn = 2.0, totalDuration = 0;
@@ -88,6 +92,8 @@ class Audio {
     void setSongGain(float gain) { songGain = gain; }
     // Both run 0 to 1.
     void setVolumes(float music, float sfx) { musicVolume = music, sfxVolume = sfx; }
+    // The menu music loop, 0 to 1, and whether the current screen wants it.
+    void setMenuMusic(float volume, bool wanted) { menuVolume = volume, menuWanted = wanted; }
     // Loads a click track on the song channel instead of a song, for offset
     // calibration: the clicks then carry exactly the latency the music does.
     // Beat k lands at position() == k * 60 / bpm.

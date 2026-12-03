@@ -469,6 +469,33 @@ struct Synth {
             add(i, v, v * .96f);
         }
     }
+    // A plucked string (Karplus-Strong): a burst of noise circulating in a
+    // delay line one period long, softened a little on every pass. `sustain`
+    // is how long it takes to die away; `bright` darkens the pick from 0 to 1.
+    void pluck(double start, float freq, float gain, float sustain, float bright = .5f, float pan = 0) {
+        const size_t n = std::max<size_t>(2, size_t(SampleRate / freq));
+        std::vector<float> line(n);
+        float low = 0, mean = 0;
+        for (auto &v : line) {
+            low += bright * (noise() - low);
+            v = low, mean += low;
+        }
+        mean /= float(n);
+        for (auto &v : line)
+            v -= mean;
+        const float loss = std::pow(.001f, float(n) / (sustain * SampleRate));
+        const size_t begin = size_t(start * SampleRate), length = size_t(sustain * SampleRate);
+        const float l = gain * (1 - std::max(0.0f, pan)), r = gain * (1 + std::min(0.0f, pan));
+        size_t at = 0;
+        for (size_t i = 0; i < length; ++i) {
+            const size_t next = at + 1 == n ? 0 : at + 1;
+            const float out = line[at];
+            line[at] = loss * .5f * (line[at] + line[next]);
+            at = next;
+            const float fade = std::min(1.0f, float(i) / (.0015f * SampleRate));
+            add(begin + i, out * l * fade, out * r * fade);
+        }
+    }
     void hiss(double start, double length, float gain, float decay, float cutoff, float sweep = 1) {
         float low = 0, band = 0;
         for (size_t i = size_t(start * SampleRate); i < frames() && i < size_t((start + length) * SampleRate); ++i) {
@@ -485,28 +512,29 @@ struct Synth {
 };
 std::vector<float> buildSfx(Sfx sound) {
     switch (sound) {
-    case Sfx::Move: { // pick scrape across one string
-        Synth s(.09);
-        s.tone(0, .08, 520, .16f, .02f, .55f, 2);
-        s.hiss(0, .05, .05f, .02f, 3000);
+    // Menu sounds are a clean guitar, quiet: a palm-muted tick to move, two
+    // notes up to confirm, two down to go back.
+    case Sfx::Move: { // a muted string, barely there
+        Synth s(.08);
+        s.pluck(0, 659.26f, .2f, .06f, .3f); // E5, damped
         return std::move(s.data);
     }
-    case Sfx::Select: { // power chord stab
-        Synth s(.65);
-        s.chord(0, 164.81f, .3f, .28f); // E3
-        s.hiss(0, .05, .12f, .03f, 5000, .4f);
+    case Sfx::Select: { // E then B, ringing
+        Synth s(.6);
+        s.pluck(0, 329.63f, .34f, .5f, .45f, -.15f);
+        s.pluck(.055, 493.88f, .3f, .5f, .45f, .15f);
         return std::move(s.data);
     }
-    case Sfx::Back: {
-        Synth s(.3);
-        s.tone(0, .25, 120, .28f, .09f, .5f);
-        s.hiss(0, .06, .07f, .03f, 900);
+    case Sfx::Back: { // B then E, lower and shorter
+        Synth s(.4);
+        s.pluck(0, 246.94f, .38f, .3f, .35f, .1f);
+        s.pluck(.06, 164.81f, .36f, .32f, .3f, -.1f);
         return std::move(s.data);
     }
-    case Sfx::Toggle: {
-        Synth s(.16);
-        s.tone(0, .06, 740, .14f, .03f, 1, 2);
-        s.tone(.05, .1, 1100, .12f, .04f, 1, 2);
+    case Sfx::Toggle: { // a harmonic, like touching the twelfth fret
+        Synth s(.25);
+        s.pluck(0, 987.77f, .24f, .22f, .25f);
+        s.tone(0, .2, 987.77f, .05f, .08f);
         return std::move(s.data);
     }
     case Sfx::Count: { // drumstick click
@@ -555,6 +583,65 @@ std::vector<float> buildSfx(Sfx sound) {
         return {};
     }
 }
+
+// The menus' loop: eight bars of lo-fi clean guitar, bass, brushes and a
+// little tape hiss, written here so the game still ships no audio files.
+// Am7 - Fmaj7 - C - G at 84 BPM, swung eighths. Stored as 16-bit stereo.
+std::vector<int16_t> buildMenuMusic() {
+    const double beat = 60.0 / 84, bar = beat * 4, loop = bar * 8, tail = 2.5;
+    Synth s(loop + tail);
+    s.seed = 777;
+    struct Chord {
+        float bass, fifth;
+        float arp[4];
+    };
+    const Chord chords[4] = {
+        {110.00f, 164.81f, {220.00f, 329.63f, 392.00f, 523.25f}}, // Am7
+        {87.31f, 130.81f, {174.61f, 261.63f, 329.63f, 440.00f}},  // Fmaj7
+        {65.41f, 98.00f, {261.63f, 392.00f, 523.25f, 659.26f}},   // C
+        {98.00f, 146.83f, {196.00f, 293.66f, 392.00f, 493.88f}},  // G
+    };
+    static const int pattern[8] = {0, 1, 2, 3, 2, 1, 2, 3};
+    auto at = [&](int b, double beats) { return double(b) * bar + beats * beat; };
+    auto swing = [&](int eighth) { return eighth * .5 + (eighth % 2 ? .08 : 0); };
+    for (int b = 0; b < 8; ++b) {
+        const Chord &c = chords[(b / 2) % 4];
+        // Guitar: the arpeggio, the top note held over every other bar.
+        for (int e = 0; e < 8; ++e) {
+            const float accent = e % 2 ? .07f : .095f;
+            s.pluck(at(b, swing(e)), c.arp[pattern[e]], accent, 1.6f, .38f, e % 2 ? .25f : -.2f);
+        }
+        if (b % 2 == 1)
+            s.pluck(at(b, 3.5), c.arp[3] * 2, .035f, 1.8f, .25f, .3f);
+        // Bass: the root on one, the fifth before three, the root on three.
+        s.tone(at(b, 0), beat * 1.6, c.bass, .17f, .55f);
+        s.tone(at(b, 0), beat * 1.6, c.bass * 2, .04f, .3f);
+        s.tone(at(b, 1.5), beat * .6, c.fifth, .09f, .25f);
+        s.tone(at(b, 2), beat * 1.8, c.bass, .15f, .55f);
+        // Drums: a soft kick, a brushed snare on two and four, quiet hats.
+        for (double k : {0.0, 2.0, 2.5})
+            s.tone(at(b, k), .18, 96, k == 2.5 ? .14f : .24f, .09f, .02f);
+        for (double k : {1.0, 3.0})
+            s.hiss(at(b, k), .22, .1f, .07f, 2400, .6f);
+        for (int e = 0; e < 8; ++e)
+            s.hiss(at(b, swing(e)), .05, e % 2 ? .025f : .035f, .018f, 8500);
+    }
+    // Tape hiss under everything.
+    s.hiss(0, loop + tail, .012f, 1e6f, 5200);
+    // Wrap the tail into the start so the loop is seamless.
+    const size_t frames = size_t(loop * SampleRate);
+    for (size_t i = frames; i < s.frames(); ++i) {
+        s.data[(i - frames) * 2] += s.data[i * 2];
+        s.data[(i - frames) * 2 + 1] += s.data[i * 2 + 1];
+    }
+    float peak = .001f;
+    for (size_t i = 0; i < frames * 2; ++i)
+        peak = std::max(peak, std::abs(s.data[i]));
+    std::vector<int16_t> out(frames * 2);
+    for (size_t i = 0; i < out.size(); ++i)
+        out[i] = int16_t(std::lrint(s.data[i] / peak * .55f * 32767));
+    return out;
+}
 } // namespace
 
 #ifdef __SWITCH__
@@ -589,6 +676,12 @@ struct Audio::Engine {
         float gain;
     };
     std::vector<Playing> playing;
+    // The menu loop, made on its own thread so start-up does not wait for it.
+    std::vector<int16_t> music;
+    std::atomic<bool> musicReady{false};
+    std::thread musicMaker;
+    size_t musicAt = 0;
+    float musicGain = 0;
     uint64_t songSubmitted = 0;
     bool sfxReady = false; // the song still plays if the effects channel is unavailable
 
@@ -611,10 +704,16 @@ struct Audio::Engine {
             bank[i] = buildSfx(Sfx(i));
         playing.reserve(8);
         open();
+        musicMaker = std::thread([this] {
+            music = buildMenuMusic();
+            musicReady = true;
+        });
         worker = std::thread(&Engine::pump, this);
     }
     ~Engine() {
         stopping = true;
+        if (musicMaker.joinable())
+            musicMaker.join();
         if (worker.joinable())
             worker.join();
         close();
@@ -868,6 +967,23 @@ struct Audio::Engine {
         playing.erase(std::remove_if(playing.begin(), playing.end(),
                                      [](const Playing &v) { return v.frame * 2 >= v.buffer->size(); }),
                       playing.end());
+        if (musicReady && !music.empty()) {
+            // Fades in over about a second and out in half that, and steps
+            // aside whenever the song channel is audible (a song or a preview).
+            const bool songOn = songActive && !owner.paused;
+            const float target = owner.menuWanted && !songOn ? owner.menuVolume * .5f : 0;
+            const float up = 1.0f / SampleRate, down = 2.0f / SampleRate;
+            const size_t loopFrames = music.size() / 2;
+            for (size_t i = 0; i < frames; ++i) {
+                musicGain += std::clamp(target - musicGain, -down, up);
+                if (musicGain <= 0 && target <= 0)
+                    break;
+                out[i * 2] += music[musicAt * 2] * (musicGain / 32768.0f);
+                out[i * 2 + 1] += music[musicAt * 2 + 1] * (musicGain / 32768.0f);
+                if (++musicAt >= loopFrames)
+                    musicAt = 0;
+            }
+        }
         for (size_t i = 0; i < frames * 2; ++i)
             out[i] = std::clamp(out[i], -1.0f, 1.0f);
     }
