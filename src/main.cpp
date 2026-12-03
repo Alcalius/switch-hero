@@ -4577,7 +4577,7 @@ int main(int argc, char **argv) {
                         disc(rx, ry, 27, 27, ink::paper, ink::paper, 32);
                         disc(rx, ry, 19, 19, ink::ground, ink::ground, 32);
                         for (int k = 0; k < 6; ++k) {
-                            const float ang = float(ui) * 1.6f + k * float(M_PI) / 3;
+                            const float ang = float(ui) * 1.6f + k * 1.0471976f;
                             thickLine(rx, ry, rx + std::cos(ang) * 22, ry + std::sin(ang) * 22, 3, ink::paper);
                         }
                         disc(rx, ry, 7, 7, ink::paper, ink::paper, 16);
