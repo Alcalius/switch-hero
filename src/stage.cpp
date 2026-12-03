@@ -349,12 +349,13 @@ void trunk(const Rig &k, const Style &s) {
     const float w = s.woman ? .78f : 1;
     box(k.pelvis, k.body, .17f, .09f, .11f, s.pants);
     if (s.woman) {
-        // A slim waist that opens to the shoulders, and a bust under the shirt.
-        frustum(k.pelvis + k.body.u * .06f, k.pelvis + k.body.u * .26f, k.body.f, .145f, .095f, .11f, .085f, s.top);
-        frustum(k.pelvis + k.body.u * .26f, k.pelvis + k.body.u * .5f, k.body.f, .11f, .085f, .165f, .1f, s.top);
-        for (int side : {-1, 1})
-            ellipsoid(k.pelvis + k.body.u * .37f + k.body.f * .05f + k.body.r * (side * .047f), k.body, .052f, .046f, .04f,
-                      s.top, 8, 5);
+        // One continuous torso: a slim waist, a fuller chest, then the shoulders.
+        // Stacked pieces that only touch (never cross each other), so the depth
+        // sort can't flicker between them the way overlapping shapes did.
+        const V3 waist = k.pelvis + k.body.u * .24f, chest = k.pelvis + k.body.u * .37f;
+        frustum(k.pelvis + k.body.u * .06f, waist, k.body.f, .145f, .095f, .11f, .085f, s.top);
+        frustum(waist, chest, k.body.f, .11f, .085f, .15f, .125f, s.top);
+        frustum(chest, k.pelvis + k.body.u * .5f, k.body.f, .15f, .125f, .165f, .1f, s.top);
     } else
         frustum(k.pelvis + k.body.u * .06f, k.pelvis + k.body.u * .5f, k.body.f, .15f, .1f, .21f, .12f, s.top);
     // An open jacket: two panels over the shirt.
