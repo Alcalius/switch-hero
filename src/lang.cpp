@@ -24,6 +24,10 @@ const std::tuple<const char *, const char *, const char *> translationTable[] = 
     {"OPTIONS", "OPÇÕES", "OPCIONES"},
     {"QUIT", "SAIR", "SALIR"},
     // Mixtape menus
+    {"garage", "garagem", "cochera"},
+    {"stadium", "estádio", "estadio"},
+    {"Career needs {} songs: you have {}. Grab {} more here.", "A carreira precisa de {} músicas: você tem {}. Baixe mais {} aqui.", "La carrera necesita {} canciones: tienes {}. Descarga {} más aquí."},
+    {"needs {} songs, you have {}", "precisa de {} músicas, você tem {}", "necesita {} canciones, tienes {}"},
     {"pick your gig", "escolha seu show", "elige tu tocada"},
     {"game modes", "modos de jogo", "modos de juego"},
     {"main menu", "menu principal", "menú principal"},

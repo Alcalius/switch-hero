@@ -1248,6 +1248,18 @@ void wrapText(float x, float y, float width, const std::string &textIn, float si
     if (!line.empty())
         text(x, yy, line, body(size, c));
 }
+// A small printed tag, slightly tilted: ENCORE, DUEL, BOSS on a setlist.
+void tag(float cx, float cy, const std::string &label, SDL_Color fill, float angleDeg = -6) {
+    auto st = stencil(13, ink::paperLight);
+    st.outlineWidth = 0, st.align = Align::Center, st.angle = angleDeg, st.tracking = 1;
+    const float w = measure(label, Face::Stencil, 13, 1) + 20, h = 24;
+    const float a = angleDeg * 3.14159265f / 180, c = std::cos(a), s = std::sin(a);
+    auto at = [&](float x, float y) { return SDL_FPoint{cx + x * c - y * s, cy + x * s + y * c}; };
+    quad(at(-w / 2 + 3, -h / 2 + 5), at(w / 2 + 3, -h / 2 + 5), at(w / 2 + 3, h / 2 + 5), at(-w / 2 + 3, h / 2 + 5), {0, 0, 0, 60});
+    quad(at(-w / 2, -h / 2), at(w / 2, -h / 2), at(w / 2, h / 2), at(-w / 2, h / 2), fill);
+    const SDL_FPoint t = at(0, -8);
+    text(t.x, t.y, label, st);
+}
 // Dashed pencil rule across a card.
 void dashed(float x1, float x2, float y, SDL_Color c = ink::rule) {
     for (float x = x1; x < x2; x += 10)
@@ -1866,6 +1878,7 @@ int main(int argc, char **argv) {
         // The main menu and its Play page (see Screen::Main in the input handling).
         bool playMenu = false;
         int topRow = 0, playRow = 0;
+        std::string downloadNote; // why the downloads were opened, when Career sent the player there
         bool confirmReset = false;
         // Deleting a song from the list asks first; row 0 keeps it.
         bool confirmDelete = false;
@@ -2749,6 +2762,7 @@ int main(int argc, char **argv) {
                     frets |= uint8_t(1 << i);
             auto openDownloads = [&]() {
                 audio.playSfx(Sfx::Select, .7f);
+                downloadNote.clear();
                 try {
                     if (!downloader) {
                         downloader = std::make_unique<Downloader>(root);
@@ -2823,7 +2837,16 @@ int main(int argc, char **argv) {
                 }
                 if (fire) {
                     careerRun = false, duelRun = false, battleRun = false, multiMode = MultiMode::Versus;
-                    if (mainRow <= 1) {
+                    const int playable = int(std::count_if(entries.begin(), entries.end(),
+                                                           [](const auto &e) { return e.error.empty(); }));
+                    if (mainRow <= 1 && playable < career::minimumSongs) {
+                        // Not enough songs for the eight venues: say how many are
+                        // missing and go straight to the downloads.
+                        openDownloads();
+                        if (screen == Screen::Download)
+                            downloadNote = tr("Career needs {} songs: you have {}. Grab {} more here.", career::minimumSongs,
+                                              playable, career::minimumSongs - playable);
+                    } else if (mainRow <= 1) {
                         audio.playSfx(Sfx::Select, .7f);
                         message.clear();
                         practiceMode = false, multiplayer = false;
@@ -4556,6 +4579,11 @@ int main(int argc, char **argv) {
                     wrapText(nx + 38, ny + 140, nw - 76, tr(playBlurbs[playRow]), 19, ink::pencil);
                     if (!playLive[size_t(playRow)])
                         sticker(nx + nw - 50, ny + nh - 40, 34, -10, ink::blood, tr("DOCK"));
+                    const int playable = int(std::count_if(entries.begin(), entries.end(),
+                                                           [](const auto &e) { return e.error.empty(); }));
+                    if (playRow <= 1 && playable < career::minimumSongs)
+                        text(nx + 38, ny + nh - 46, tr("needs {} songs, you have {}", career::minimumSongs, playable),
+                             marker(22, ink::blood, -1));
                 } else {
                     // A cassette with the library on its label.
                     const float cx = 690, cy = 180, cw = 500, ch = 310;
@@ -4784,9 +4812,9 @@ int main(int argc, char **argv) {
                         text(x, yy, line, body(size, ink));
                 };
                 auto cashLine = [&]() {
-                    auto c = stencil(40, {200, 255, 120, 255}, {60, 160, 40, 255});
-                    c.align = Align::Right, c.glow = alpha(ink::acid, .35f);
-                    text(1220, 26, "$ " + grouped(career.cash), c);
+                    auto c = marker(38, ink::mint, -2);
+                    c.align = Align::Right;
+                    text(1220, 24, "$ " + grouped(career.cash), c);
                 };
                 static const char *const diffNames[4] = {"EASY", "MEDIUM", "HARD", "EXPERT"};
                 if (careerSetup >= 0) {
@@ -4794,8 +4822,8 @@ int main(int argc, char **argv) {
                     head.glow = alpha(ink::crt, .5f);
                     text(60, 28, tr(bandCareer ? "NEW BAND CAREER" : "NEW CAREER"), head);
                     text(64, 118, tr("your band"), marker(26, {189, 179, 160, 255}, -2));
-                    auto name = stencil(52, {255, 196, 60, 255}, {206, 26, 20, 255});
-                    name.glow = alpha(ink::blood, .8f), name.maxWidth = 1100;
+                    auto name = stencil(52, ink::acid);
+                    name.maxWidth = 1100;
                     text(64, 150, careerBand, name);
                     menu(330, 330, 66, {tr("EASY"), tr("MEDIUM"), tr("HARD"), tr("EXPERT")}, careerSetup, ui, 420, 32);
                     static const char *const why[4] = {"a gentle start, forgiving crowds", "a real warm-up",
@@ -4831,113 +4859,141 @@ int main(int argc, char **argv) {
                     h.push_back({glyphBack, tr("BACK")});
                     hints(h);
                 } else if (screen == Screen::Career) {
-                    auto bandStyle = stencil(46, {255, 196, 60, 255}, {206, 26, 20, 255});
-                    bandStyle.glow = alpha(ink::blood, .8f), bandStyle.maxWidth = 760;
-                    text(56, 24, career.band, bandStyle);
-                    text(60, 86, std::string(tr(bandCareer ? "BAND CAREER" : "CAREER")) + "  /  " + tr(diffNames[career.difficulty]),
-                         marker(24, {189, 179, 160, 255}, -1));
+                    auto bandStyle = stencil(52, ink::paper);
+                    bandStyle.maxWidth = 760;
+                    text(60, 26, career.band, bandStyle);
+                    text(64, 90, std::string(tr(bandCareer ? "BAND CAREER" : "CAREER")) + "  /  " + tr(diffNames[career.difficulty]),
+                         marker(24, ink::acid, -2));
                     cashLine();
                     {
                         int maxStars = 0;
                         for (const auto &t : career.tiers)
                             maxStars += 5 * int(t.songs.size());
-                        auto st = body(22, ink::white);
+                        auto st = body(20, ink::dim);
                         st.align = Align::Right;
                         const std::string line = tr("{} / {} stars", career.totalStars(scores), maxStars);
-                        star(1220 - measure(line, Face::Body, 22) - 18, 98, 11, 0, gold, {18, 18, 22, 255});
-                        text(1220, 84, line, st);
+                        star(1220 - measure(line, Face::Body, 20) - 18, 98, 10, 0, ink::acid, {0, 0, 0, 0});
+                        text(1220, 86, line, st);
                     }
+                    const SDL_Color starOn = {201, 150, 20, 255}, starOff = {206, 196, 174, 255};
+                    const SDL_Color green = {47, 122, 82, 255};
                     if (tiers) {
                         const auto &tier = career.tiers[tierAt];
                         const auto &venue = venueList[size_t(tier.venue)];
                         const bool open = career.tierOpen(scores, tierAt);
-                        // Venue card.
-                        plate(50, 136, 500, 312);
-                        text(76, 156, tr("VENUE {} OF {}", tierAt + 1, tiers), marker(22, ink::acid, -1));
-                        auto vn = stencil(38, open ? ink::chrome : lockInk);
-                        vn.maxWidth = 450;
-                        text(76, 190, tr(venue.name), vn);
-                        wrap(78, 246, 440, tr(venue.blurb), 18, open ? ink::white : lockInk);
-                        text(78, 352, tr("capacity {}", grouped(venue.capacity)), body(18, ink::dim));
-                        star(86, 404, 10, 0, gold, {18, 18, 22, 255});
-                        text(104, 392, tr("{} / {} stars here", career.tierStars(scores, tierAt), 5 * int(tier.songs.size())),
-                             body(20, ink::white));
+                        // The venue on a note taped to the wall.
+                        const float vx = 56, vy = 150, vw = 490, vh = 296;
+                        card(vx, vy, vw, vh, ink::paperLight);
+                        rect(vx + 180, vy - 14, 130, 28, alpha(ink::acid, .8f));
+                        text(vx + 30, vy + 28, tr("VENUE {} OF {}", tierAt + 1, tiers), body(15, SDL_Color{111, 103, 91, 255}));
+                        auto vn = stencil(36, open ? ink::marker : lockInk);
+                        vn.maxWidth = vw - 60, vn.outlineWidth = 0;
+                        text(vx + 30, vy + 54, tr(venue.name), vn);
+                        wrapText(vx + 32, vy + 112, vw - 64, tr(venue.blurb), 17, open ? ink::pencil : lockInk);
+                        dashed(vx + 30, vx + vw - 30, vy + 220);
+                        text(vx + 32, vy + 238, tr("capacity {}", grouped(venue.capacity)), body(17, ink::pencil));
+                        {
+                            auto here = body(17, ink::pencil);
+                            here.align = Align::Right;
+                            const std::string line = tr("{} / {} stars here", career.tierStars(scores, tierAt), 5 * int(tier.songs.size()));
+                            text(vx + vw - 30, vy + 238, line, here);
+                            star(vx + vw - 44 - measure(line, Face::Body, 17), vy + 250, 9, 0, starOn, {0, 0, 0, 0});
+                        }
                         if (!open)
-                            sticker(440, 300, 54, -12, ink::blood, tr("LOCKED"));
-                        // One pip per venue.
+                            tag(vx + vw - 80, vy + 44, tr("LOCKED"), ink::blood, 8);
+                        // The road from the garage to the stadium, one stop per venue.
+                        const float lx = 76, lw = 450, ly = 496;
+                        const float step = tiers > 1 ? lw / float(tiers - 1) : 0;
                         for (size_t t = 0; t < tiers; ++t) {
-                            const float x = 80 + float(t) * (440.f / std::max<size_t>(1, tiers - 1 ? tiers - 1 : 1));
+                            const float x = lx + float(t) * step;
                             const bool tOpen = career.tierOpen(scores, t);
                             const auto &tt = career.tiers[t];
                             const bool done = tOpen && (tt.songs.empty() ? career.beaten.count(tt.rival) > 0
                                                                          : career.cleared(scores, tt.songs.back()));
-                            const SDL_Color fill = done ? gold : tOpen ? ink::acid : SDL_Color{60, 55, 49, 255};
-                            if (t == tierAt)
-                                glow(x, 490, 70, 70, alpha(fill, .5f));
-                            disc(x, 490, t == tierAt ? 15 : 11, t == tierAt ? 15 : 11, fill, mix(fill, {0, 0, 0, 255}, .4f), 24);
-                            if (t + 1 < tiers)
-                                thickLine(x + 16, 490, x + 440.f / std::max<size_t>(1, tiers - 1) - 16, 490, 3,
-                                          career.tierOpen(scores, t + 1) ? ink::acid : SDL_Color{60, 55, 49, 255});
+                            if (t + 1 < tiers) {
+                                if (career.tierOpen(scores, t + 1))
+                                    rect(x, ly - 1.5f, step, 3, ink::acid);
+                                else
+                                    for (float d = x + 10; d < x + step - 10; d += 12)
+                                        rect(d, ly - 1.5f, 6, 3, ink::faint);
+                            }
+                            const bool here = t == tierAt;
+                            const float r = here ? 14 : 9;
+                            if (done || (tOpen && !here))
+                                disc(x, ly, r, r, ink::acid, ink::acid, 24);
+                            else if (here) {
+                                disc(x, ly, r, r, ink::acid, ink::acid, 24);
+                                disc(x, ly, r - 4, r - 4, ink::ground, ink::ground, 24);
+                            } else {
+                                disc(x, ly, r, r, ink::faint, ink::faint, 20);
+                                disc(x, ly, r - 2, r - 2, ink::ground, ink::ground, 20);
+                            }
                         }
-                        auto pipHint = body(16, ink::dim);
+                        text(lx - 8, ly + 18, tr("garage"), marker(19, ink::dim, -2));
+                        {
+                            auto end = marker(19, ink::dim, -2);
+                            end.align = Align::Right;
+                            text(lx + lw + 8, ly + 18, tr("stadium"), end);
+                        }
+                        auto pipHint = body(14, ink::faint);
                         pipHint.align = Align::Center;
-                        text(300, 516, tr("left / right to change venue"), pipHint);
-                        // Setlist.
-                        plate(590, 136, 640, 82.f + 74 * float(tier.songs.size() + (tier.rival >= 0 ? 1 : 0)));
-                        text(616, 154, tr("SETLIST"), marker(24, ink::acid, -1));
+                        text(lx + lw / 2, ly + 50, tr("left / right to change venue"), pipHint);
+                        // The setlist on a J-card.
+                        const size_t rows = tier.songs.size() + (tier.rival >= 0 ? 1 : 0);
+                        const float sx = 590, sy = 140, sw = 636;
+                        card(sx, sy, sw, 74.f + 64 * float(rows));
+                        {
+                            auto hs = stencil(18, ink::marker);
+                            hs.outlineWidth = 0;
+                            text(sx + 26, sy + 18, tr("SETLIST"), hs);
+                            rect(sx + 24, sy + 46, sw - 48, 2, ink::marker);
+                        }
                         const bool encoreOpen = career.encoreOpen(scores, tierAt);
                         for (size_t i = 0; i < tier.songs.size(); ++i) {
                             const auto &g = tier.songs[i];
-                            const float y = 196 + 74 * float(i);
+                            const float y = sy + 56 + 64 * float(i);
                             const bool encore = i + 1 == tier.songs.size() && tier.songs.size() > 1;
                             const bool playable = open && (!encore || encoreOpen);
-                            if (i == careerSong) {
-                                glow(910, y + 30, 700, 110, alpha(ink::acid, .16f));
-                                rect(604, y, 612, 64, {255, 255, 255, 24});
-                                rect(604, y, 5, 64, ink::acid);
-                            }
-                            auto nm = body(25, playable ? ink::white : lockInk);
-                            nm.maxWidth = encore ? 330 : 420;
-                            text(624, y + 4, g.name, nm);
-                            auto ar = body(17, playable ? ink::dim : SDL_Color{80, 80, 90, 255});
-                            ar.maxWidth = 420;
-                            text(624, y + 36, g.artist, ar);
+                            if (i == careerSong)
+                                highlight(sx + 12, y, sw - 24, 58);
+                            else if (i + 1 < rows && i + 1 != careerSong)
+                                dashed(sx + 24, sx + sw - 24, y + 61);
+                            char num[4];
+                            std::snprintf(num, sizeof num, "%02zu", i + 1);
+                            text(sx + 28, y + 20, num, body(14, playable ? ink::marker : ink::rule));
+                            auto nm = marker(26, playable ? ink::marker : SDL_Color{150, 140, 122, 255});
+                            nm.maxWidth = encore ? 300 : 380;
+                            text(sx + 66, y + 2, g.name, nm);
+                            auto ar = body(15, playable ? ink::pencil : SDL_Color{150, 140, 122, 255});
+                            ar.maxWidth = 380;
+                            text(sx + 66, y + 36, encore && !encoreOpen && open ? tr("clear 3 songs") : g.artist, ar);
                             if (encore)
-                                sticker(960, y + 32, 30, -8, encoreOpen ? SDL_Color{226, 32, 44, 255} : lockInk, tr("ENCORE"));
+                                tag(sx + 416, y + 29, tr("ENCORE"), encoreOpen ? ink::blood : lockInk);
                             const int st = career.stars(scores, g);
                             for (int k = 0; k < 5; ++k)
-                                star(1062 + k * 32, y + 32, 12, 0, k < st ? gold : SDL_Color{66, 60, 54, 255}, {18, 18, 22, 255});
-                            if (encore && !encoreOpen && open) {
-                                auto why = body(14, lockInk);
-                                why.align = Align::Right;
-                                text(1210, y + 50, tr("clear 3 songs"), why);
-                            }
+                                star(sx + 488 + k * 26, y + 29, 10, 0, k < st ? starOn : starOff, {0, 0, 0, 0});
                         }
-                    }
-                    if (tiers && career.tiers[tierAt].rival >= 0) {
-                        const auto &tier = career.tiers[tierAt];
-                        const auto &rv = duel::rivals()[size_t(tier.rival)];
-                        const SDL_Color rc = {Uint8(rv.color >> 16), Uint8(rv.color >> 8), Uint8(rv.color), 255};
-                        const float y = 196 + 74 * float(tier.songs.size());
-                        const bool open = career.duelOpen(scores, tierAt), beaten = career.beaten.count(tier.rival) > 0;
-                        if (careerSong == tier.songs.size()) {
-                            glow(910, y + 30, 700, 110, alpha(rc, .2f));
-                            rect(604, y, 612, 64, {255, 255, 255, 24});
-                            rect(604, y, 5, 64, rc);
-                        }
-                        sticker(650, y + 32, 30, -8, open ? rc : lockInk, tr(rv.bandOnly ? "BOSS" : "DUEL"));
-                        auto nm = stencil(28, open ? ink::chrome : lockInk, open ? rc : lockInk);
-                        nm.maxWidth = 380;
-                        text(716, y + 2, rv.name, nm);
-                        auto ti = body(16, open ? ink::dim : SDL_Color{80, 80, 90, 255});
-                        ti.maxWidth = 360;
-                        text(718, y + 38, tr(rv.title), ti);
-                        auto st = body(18, beaten ? ink::acid : open ? gold : lockInk);
-                        st.align = Align::Right;
-                        text(1210, y + 20, beaten ? tr("BEATEN") : open ? tr("+${} prize", grouped(career::Career::duelPrize(tier.rival)))
+                        if (tier.rival >= 0) {
+                            const auto &rv = duel::rivals()[size_t(tier.rival)];
+                            const SDL_Color rc = {Uint8(rv.color >> 16), Uint8(rv.color >> 8), Uint8(rv.color), 255};
+                            const float y = sy + 56 + 64 * float(tier.songs.size());
+                            const bool dOpen = career.duelOpen(scores, tierAt), beaten = career.beaten.count(tier.rival) > 0;
+                            if (careerSong == tier.songs.size())
+                                highlight(sx + 12, y, sw - 24, 58);
+                            tag(sx + 52, y + 29, tr(rv.bandOnly ? "BOSS" : "DUEL"), dOpen ? mix(rc, {0, 0, 0, 255}, .25f) : lockInk);
+                            auto nm = stencil(22, dOpen ? ink::marker : SDL_Color{150, 140, 122, 255});
+                            nm.maxWidth = 340, nm.outlineWidth = 0;
+                            text(sx + 92, y + 6, rv.name, nm);
+                            auto ti = body(14, dOpen ? ink::pencil : SDL_Color{150, 140, 122, 255});
+                            ti.maxWidth = 330;
+                            text(sx + 92, y + 36, tr(rv.title), ti);
+                            auto st = body(16, beaten ? green : dOpen ? ink::marker : SDL_Color{150, 140, 122, 255});
+                            st.align = Align::Right;
+                            text(sx + sw - 30, y + 20, beaten ? tr("BEATEN") : dOpen ? tr("+${} prize", grouped(career::Career::duelPrize(tier.rival)))
                                                                     : tier.songs.empty() ? tr("beat MK-77 first")
                                                                                          : tr("after the encore"),
-                             st);
+                                 st);
+                        }
                     }
                     hints({{glyphAccept, tr("PLAY")}, {glyphAlt, tr("SHOP")}, {"X", tr("NEW CAREER")}, {glyphBack, tr("BACK")}});
                 } else {
@@ -5445,6 +5501,11 @@ int main(int argc, char **argv) {
                 wall(ui, ink::crt);
                 text(58, 24, tr("DOWNLOAD"), stencil(78, ink::chrome, {116, 122, 138, 255}));
                 text(72, 118, tr("charts from chorus encore"), marker(26, {189, 179, 160, 255}, -3));
+                if (!downloadNote.empty()) {
+                    auto note = marker(24, ink::acid, -2);
+                    note.align = Align::Right, note.maxWidth = 760;
+                    text(1220, 112, downloadNote, note);
+                }
                 // Search field.
                 rect(60, 160, 1160, 52, {0, 0, 0, 150});
                 rect(60, 211, 1160, 1, {176, 180, 192, 42});
