@@ -29,6 +29,7 @@
 #include <thread>
 #include <cstdio>
 #include <sstream>
+#include <ctime>
 #include <vector>
 #ifndef SWITCH_HERO_VERSION
 #define SWITCH_HERO_VERSION "dev"
@@ -1444,6 +1445,7 @@ lang::Language systemLanguage() {
 }
 } // namespace
 int main(int argc, char **argv) {
+    std::srand(unsigned(std::time(nullptr))); // random song picks differ between runs
     try {
 #ifdef __SWITCH__
         // The fonts live in the NRO's RomFS, which has to be mounted first.
@@ -3647,6 +3649,19 @@ int main(int argc, char **argv) {
                         }
                         jumpLabel = tr(groupOf(entries[selected])), jumpShownAt = now();
                         audio.playSfx(Sfx::Move);
+                    }
+                    if ((!settings.wiiGuitar && (press(9) || press(32))) || key(SDL_SCANCODE_R)) {
+                        // Can't decide? A random track off the mixtape.
+                        const size_t n = entries.size();
+                        if (n > 1) {
+                            size_t pick = selected;
+                            while (pick == selected)
+                                pick = size_t(std::rand()) % n;
+                            selected = pick;
+                            selectEntry();
+                        }
+                        jumpLabel = tr("random pick!"), jumpShownAt = now();
+                        audio.playSfx(Sfx::Toggle);
                     }
                     if (press(settings.wiiGuitar ? settings.guitar.frets[4] : 33) || key(SDL_SCANCODE_Z)) {
                         settings.sortMode = (settings.sortMode + 1) % 3;
@@ -5946,16 +5961,34 @@ int main(int argc, char **argv) {
                         text(692, 636, std::to_string(selected + 1) + " / " + std::to_string(entries.size()), pos);
                     }
                     // Cover art tucked behind the disc, like a sleeve in the case.
-                    photo(albumArt, 878, 286, 236, -9 + hash01(uint32_t(selected) * 977) * 7);
-                    burnedCd(1010, 262, 150, ui);
-                    {
-                        // The disc is labelled from the list, so it never waits on the chart.
-                        auto disc = marker(28, ink::marker, -8);
-                        disc.align = Align::Center, disc.maxWidth = 210;
-                        text(985, 158, plainTitle(entries[selected].name), disc);
-                        auto sub = marker(20, {70, 60, 80, 255}, -8);
-                        sub.align = Align::Center, sub.maxWidth = 200;
-                        text(985, 196, entries[selected].artist, sub);
+                    // The album cover is the star: big, tilted a little, its colours
+                    // washed across the right of the screen; the burned CD peeks out
+                    // from behind it.
+                    if (albumArt) {
+                        look::flush();
+                        SDL_SetTextureAlphaMod(albumArt, 40);
+                        const SDL_FRect wash{700, -40, 640, 640};
+                        SDL_RenderCopyF(renderer, albumArt, nullptr, &wash);
+                        SDL_SetTextureAlphaMod(albumArt, 255);
+                        for (int i = 0; i < 16; ++i) // fade the wash in from the list side
+                            rect(700 + i * 12.f, 0, 12, H, {27, 24, 21, Uint8(240 - i * 15)});
+                    }
+                    burnedCd(1138, 262, 124, ui);
+                    const float tilt = -4 + hash01(uint32_t(selected) * 977) * 5;
+                    if (albumArt)
+                        photo(albumArt, 968, 268, 290, tilt);
+                    else {
+                        // No cover in the folder: a hand-written J-card instead.
+                        card(823, 123, 290, 290, ink::paper);
+                        rect(843, 143, 250, 10, ink::acid);
+                        auto t = marker(34, ink::marker, -3);
+                        t.maxWidth = 250;
+                        text(845, 190, plainTitle(entries[selected].name), t);
+                        auto a = body(18, ink::pencil);
+                        a.maxWidth = 250;
+                        text(847, 250, entries[selected].artist, a);
+                        auto nc = body(13, SDL_Color{111, 103, 91, 255});
+                        text(847, 380, tr("no cover art"), nc);
                     }
                     if (!song && loadInFlight()) {
                         plate(812, 520, 350, 108);
@@ -6040,12 +6073,17 @@ int main(int argc, char **argv) {
                     menu(640, 448, 62, {tr("KEEP IT"), tr("DELETE")}, deleteRow, ui, 360, 30);
                     hints({{glyphAccept, tr("CONFIRM")}, {glyphBack, tr("CANCEL")}});
                 } else
-                    hints({{glyphAccept, tr("SELECT SONG")},
-                           {glyphBack, tr("BACK")},
-                           {glyphAlt, tr("OPTIONS")},
-                           {"+", tr("DOWNLOAD")},
-                           {settings.wiiGuitar ? fretGlyph(3) : "X", tr("DELETE")},
-                           {settings.wiiGuitar ? fretGlyph(4) : "ZR", tr("SORT")}});
+                {
+                    std::vector<std::pair<std::string, std::string>> h = {{glyphAccept, tr("SELECT SONG")},
+                                                                          {glyphBack, tr("BACK")},
+                                                                          {glyphAlt, tr("OPTIONS")},
+                                                                          {"+", tr("DOWNLOAD")},
+                                                                          {settings.wiiGuitar ? fretGlyph(3) : "X", tr("DELETE")},
+                                                                          {settings.wiiGuitar ? fretGlyph(4) : "ZR", tr("SORT")}};
+                    if (!settings.wiiGuitar)
+                        h.insert(h.begin() + 1, {"L", tr("RANDOM")});
+                    hints(h);
+                }
             } else if (screen == Screen::Settings) {
                 wall(ui, ink::crt);
                 text(58, 24, tr("OPTIONS"), stencil(78, ink::chrome, {116, 122, 138, 255}));
