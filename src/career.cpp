@@ -1,4 +1,5 @@
 #include "career.hpp"
+#include <cstdlib>
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -246,6 +247,11 @@ void Career::load(const fs::path &path) {
                 guitar = parts[1];
             else if (k == "jacket" && parts.size() > 1 && findItem(parts[1]))
                 jacket = parts[1];
+            else if (k == "record" && parts.size() > 1)
+                ownRecord = parts[1] == "1";
+            else if (k == "stats" && parts.size() > 3)
+                bestStreak = std::atoi(parts[1].c_str()), fullCombos = std::atoi(parts[2].c_str()),
+                secondsPlayed = std::atof(parts[3].c_str());
             else if (k == "avatar" && parts.size() > 1)
                 avatar = avatar::parse(parts[1]);
             else if (k == "pyro" && parts.size() > 1)
@@ -298,7 +304,8 @@ void Career::save(const fs::path &path) const {
         for (const auto &[folder, stars] : bandStars)
             out << "bandstars\t" << field(folder) << '\t' << stars << '\n';
         out << "band\t" << field(band) << "\ndifficulty\t" << difficulty << "\ncash\t" << cash << "\nguitar\t" << guitar
-            << "\njacket\t" << jacket << "\npyro\t" << (pyro ? 1 : 0) << "\navatar\t" << avatar::serialize(avatar) << '\n';
+            << "\njacket\t" << jacket << "\npyro\t" << (pyro ? 1 : 0) << "\navatar\t" << avatar::serialize(avatar) << "\nrecord\t" << (ownRecord ? 1 : 0)
+            << "\nstats\t" << bestStreak << '\t' << fullCombos << '\t' << int(secondsPlayed) << '\n';
         for (const auto &id : owned)
             out << "owned\t" << id << '\n';
         for (int r : beaten)
@@ -323,7 +330,7 @@ void Career::save(const fs::path &path) const {
 }
 
 int Career::stars(const Scores &scores, const Gig &gig) const {
-    if (bandMode) {
+    if (bandMode || ownRecord) {
         const auto it = bandStars.find(gig.folder);
         return it == bandStars.end() ? 0 : std::max(1, it->second);
     }

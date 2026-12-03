@@ -1639,7 +1639,6 @@ int main(int argc, char **argv) {
         scores.load(scoresPath);
         // Career mode: progress, cash and the shop. See career.hpp.
         career::Career career;
-        career.load(careerPath);
         bool careerRun = false;     // the song playing was started from the career
         size_t careerTier = 0, careerSong = 0, shopRow = 0;
         int careerSetup = -1;       // >= 0 while a new career picks its difficulty
@@ -1674,14 +1673,35 @@ int main(int argc, char **argv) {
         size_t rivalTarget = 0; // the board the rival's last attack went to
         int bandStarsNow = 0, battleWinner = -1;
         auto attackMode = [&]() { return multiMode == MultiMode::BandDuel || multiMode == MultiMode::Battle; };
-        auto careerFile = [&]() { return bandCareer ? bandPath : careerPath; };
+        // Three save slots each for Career and Band Career: career-1.cfg ..
+        // band-3.cfg next to the settings. An old single career becomes slot 1.
+        int saveSlot = 0;
+        auto slotFile = [&](bool band, int slot) {
+            return (band ? bandPath : careerPath).parent_path() /
+                   ((band ? "band-" : "career-") + std::to_string(slot + 1) + ".cfg");
+        };
+        for (bool band : {false, true}) {
+            std::error_code ec;
+            const fs::path old = band ? bandPath : careerPath, first = slotFile(band, 0);
+            if (fs::exists(old, ec) && !fs::exists(first, ec))
+                fs::copy_file(old, first, ec);
+        }
+        auto careerFile = [&]() { return slotFile(bandCareer, saveSlot); };
+        bool pickSlot = false, eraseArmed = false;
+        int slotRow = 0;
+        std::array<career::Career, 3> slots;
+        auto loadSlots = [&]() {
+            for (int i = 0; i < 3; ++i) {
+                slots[size_t(i)].load(slotFile(bandCareer, i));
+                slots[size_t(i)].bandMode = bandCareer;
+            }
+        };
+        career.load(slotFile(false, 0)); // the guitarist from tape 1 plays Quickplay too
         // Puts the solo or the band career in `career`.
         auto useCareer = [&](bool band) {
-            if (band != bandCareer || !career.active) {
-                bandCareer = band;
-                career.load(careerFile());
-                career.bandMode = band;
-            }
+            bandCareer = band;
+            career.load(careerFile());
+            career.bandMode = band;
         };
         // What the band wears on stage: the equipped shop items, or one being previewed.
         // A new career starts by making the guitarist (then the difficulty).
@@ -2788,6 +2808,41 @@ int main(int argc, char **argv) {
                     message = e.what();
                 }
             };
+            // Opens the career in save slot `slot` (Career and Band Career have
+            // three each): a blank tape starts the guitarist creator.
+            auto enterCareer = [&](int slot) {
+                saveSlot = slot;
+                useCareer(bandCareer);
+                pickSlot = false;
+                        if (!career.active) {
+                            careerSetup = 1, careerBand = career::bandName(careerSeed);
+                            charSetup = true, charRow = 0, charStarter = 0, charDraft = avatar::Avatar{};
+                        } else {
+                            careerSetup = -1;
+                            if (career.stale) {
+                                // Setlists from before they were weighed by their charts: deal them
+                                // again as a ladder, keeping the band, cash, shop and beaten rivals.
+                                auto tiers = buildTiers(career.difficulty);
+                                if (!tiers.empty()) {
+                                    career.tiers = std::move(tiers);
+                                    career.stale = false;
+                                    saveCareer();
+                                    careerNews = career.staleFrom == 2
+                                                     ? tr("New venues and bosses for your difficulty: the road goes on past the stadium")
+                                                     : tr("Setlists rebuilt: easiest charts first, harder every venue");
+                                    career.staleFrom = 0;
+                                    careerCash.clear(), careerNewsAt = now();
+                                }
+                            }
+                            // Open on the furthest venue reached.
+                            careerTier = 0;
+                            for (size_t t = 0; t < career.tiers.size(); ++t)
+                                if (career.tierOpen(scores, t))
+                                    careerTier = t;
+                            careerSong = 0;
+                        }
+                screen = Screen::Career;
+            };
             auto openOptions = [&]() {
                 audio.playSfx(Sfx::Select, .7f);
                 optionsReturn = screen;
@@ -2862,34 +2917,10 @@ int main(int argc, char **argv) {
                         audio.playSfx(Sfx::Select, .7f);
                         message.clear();
                         practiceMode = false, multiplayer = false;
-                        useCareer(mainRow == 1);
-                        if (!career.active) {
-                            careerSetup = 1, careerBand = career::bandName(careerSeed);
-                            charSetup = true, charRow = 0, charStarter = 0, charDraft = avatar::Avatar{};
-                        } else {
-                            careerSetup = -1;
-                            if (career.stale) {
-                                // Setlists from before they were weighed by their charts: deal them
-                                // again as a ladder, keeping the band, cash, shop and beaten rivals.
-                                auto tiers = buildTiers(career.difficulty);
-                                if (!tiers.empty()) {
-                                    career.tiers = std::move(tiers);
-                                    career.stale = false;
-                                    saveCareer();
-                                    careerNews = career.staleFrom == 2
-                                                     ? tr("New venues and bosses for your difficulty: the road goes on past the stadium")
-                                                     : tr("Setlists rebuilt: easiest charts first, harder every venue");
-                                    career.staleFrom = 0;
-                                    careerCash.clear(), careerNewsAt = now();
-                                }
-                            }
-                            // Open on the furthest venue reached.
-                            careerTier = 0;
-                            for (size_t t = 0; t < career.tiers.size(); ++t)
-                                if (career.tierOpen(scores, t))
-                                    careerTier = t;
-                            careerSong = 0;
-                        }
+                        bandCareer = mainRow == 1;
+                        loadSlots();
+                        pickSlot = true, eraseArmed = false;
+                        slotRow = std::clamp(saveSlot, 0, 2);
                         screen = Screen::Career;
                     } else if (mainRow <= 3) {
                         // Practice picks a song the same way, then its sections.
@@ -2923,6 +2954,35 @@ int main(int argc, char **argv) {
                         openOptions();
                     else
                         running = false;
+                }
+            } else if (screen == Screen::Career && pickSlot) {
+                // The three tapes: pick one to play, a blank one to start, X twice to erase.
+                if (up || down) {
+                    slotRow = (slotRow + 3 + (down ? 1 : -1)) % 3, eraseArmed = false;
+                    audio.playSfx(Sfx::Move);
+                }
+                if (press(3) || key(SDL_SCANCODE_X)) {
+                    if (slots[size_t(slotRow)].active) {
+                        if (eraseArmed) {
+                            std::error_code ec;
+                            fs::remove(slotFile(bandCareer, slotRow), ec);
+                            loadSlots();
+                            eraseArmed = false;
+                            audio.playSfx(Sfx::Back);
+                        } else {
+                            eraseArmed = true;
+                            audio.playSfx(Sfx::Toggle);
+                        }
+                    }
+                } else if (back) {
+                    audio.playSfx(Sfx::Back);
+                    pickSlot = false, eraseArmed = false;
+                    screen = Screen::Main;
+                } else if (accept) {
+                    eraseArmed = false;
+                    audio.playSfx(Sfx::Select, .7f);
+                    message.clear();
+                    enterCareer(slotRow);
                 }
             } else if (screen == Screen::Career && careerSetup >= 0 && charSetup) {
                 // Step one of a new career: the guitarist.
@@ -2992,6 +3052,7 @@ int main(int argc, char **argv) {
                         career = career::Career{};
                         career.active = true, career.band = careerBand, career.difficulty = careerSetup;
                         career.bandMode = bandCareer;
+                        career.ownRecord = true;
                         career.tiers = std::move(tiers);
                         if (keep.active)
                             career.cash = keep.cash, career.owned = keep.owned, career.guitar = keep.guitar,
@@ -4170,6 +4231,12 @@ int main(int argc, char **argv) {
                                               {int(session->score), starsFor(accuracy, false), int(accuracy * 100),
                                                session->misses == 0});
                             const auto &tier = career.tiers[careerTier];
+                            if (career.ownRecord && !tier.songs.empty())
+                                career.recordBand(tier.songs[std::min(careerSong, tier.songs.size() - 1)],
+                                                  starsFor(accuracy, false));
+                            career.bestStreak = std::max(career.bestStreak, session->maxCombo);
+                            career.fullCombos += session->misses == 0 ? 1 : 0;
+                            career.secondsPlayed += song->duration;
                             // The Inferno has no setlist to pay for: only its duel.
                             const int earned = tier.songs.empty() ? 0
                                              : career.award(tier.songs[std::min(careerSong, tier.songs.size() - 1)],
@@ -4849,7 +4916,7 @@ int main(int argc, char **argv) {
                     cues.rival = duel::finalBoss, cues.rivalColor = duel::rivals()[size_t(duel::finalBoss)].color,
                     cues.bandDuel = true; // the boss waits on his stage with the band across from him
                 const auto &items = career::shop();
-                cues.closeup = charSetup && careerSetup >= 0;
+                cues.closeup = (charSetup && careerSetup >= 0) || pickSlot;
 #ifndef __SWITCH__
                 if (std::getenv("SWITCH_HERO_CLOSEUP"))
                     cues.closeup = true; // desktop screenshots of the guitarist
@@ -4857,6 +4924,15 @@ int main(int argc, char **argv) {
                 if (cues.closeup)
                     cues.venue = 7; // warm white light, so the colours read true
                 dress(cues, screen == Screen::Shop ? &items[std::min(shopRow, items.size() - 1)] : nullptr);
+                if (pickSlot) {
+                    // The highlighted tape's guitarist; the default one on a blank tape.
+                    const auto &sl = slots[size_t(slotRow)];
+                    cues.custom = sl.active, cues.avatar = sl.avatar;
+                    const career::Item *g = career::findItem(sl.guitar), *j = career::findItem(sl.jacket);
+                    cues.guitarColor = sl.active && g ? g->color : 0x1f9e99;
+                    cues.jacketColor = sl.active && j ? j->color : 0x1a1a1c;
+                    cues.venue = 7;
+                }
                 stage::draw(cues);
                 if (cues.closeup) {
                     // Keep the guitarist bright on the right; dim behind the card.
@@ -4887,7 +4963,104 @@ int main(int argc, char **argv) {
                     text(1220, 24, "$ " + grouped(career.cash), c);
                 };
                 static const char *const diffNames[4] = {"EASY", "MEDIUM", "HARD", "EXPERT"};
-                if (careerSetup >= 0 && charSetup) {
+                if (pickSlot) {
+                    // Three tapes to pick from, like save files.
+                    text(60, 28, tr(bandCareer ? "BAND CAREER" : "CAREER"), stencil(64, ink::paper));
+                    text(60 + measure(tr(bandCareer ? "BAND CAREER" : "CAREER"), Face::Stencil, 64) + 24, 58,
+                         tr("pick your tape"), marker(26, ink::acid, -5));
+                    static const char *const diffWords[4] = {"Easy", "Medium", "Hard", "Expert"};
+                    for (int i = 0; i < 3; ++i) {
+                        const auto &sl = slots[size_t(i)];
+                        const bool on = i == slotRow;
+                        const float x = 64 + (on ? 14 : 0), y = 140 + i * 158.f, w = 620, h = 140;
+                        if (!sl.active) {
+                            for (float d = x; d < x + w; d += 14)
+                                rect(d, y, 8, 2, on ? ink::acid : ink::faint), rect(d, y + h - 2, 8, 2, on ? ink::acid : ink::faint);
+                            for (float d = y; d < y + h; d += 14)
+                                rect(x, d, 2, 8, on ? ink::acid : ink::faint), rect(x + w - 2, d, 2, 8, on ? ink::acid : ink::faint);
+                            auto t = stencil(22, ink::faint);
+                            t.outlineWidth = 0;
+                            text(x + 30, y + 56, tr("TAPE {}", i + 1), t);
+                            text(x + 160, y + 50, tr("+ blank tape: new career"), marker(28, on ? ink::paper : ink::dim));
+                            continue;
+                        }
+                        if (on)
+                            rect(x - 4, y - 4, w + 8, h + 8, ink::acid);
+                        card(x, y, w, h, on ? ink::paper : SDL_Color{226, 216, 196, 255});
+                        rect(x, y, 92, h, on ? ink::marker : ink::pencil);
+                        {
+                            auto lab = body(12, ink::dim);
+                            lab.align = Align::Center, lab.tracking = 2;
+                            text(x + 46, y + 40, tr("TAPE"), lab);
+                            auto num = stencil(40, on ? ink::acid : ink::paper);
+                            num.align = Align::Center, num.outlineWidth = 0;
+                            text(x + 46, y + 58, std::to_string(i + 1), num);
+                        }
+                        auto bn = marker(30, ink::marker);
+                        bn.maxWidth = 300;
+                        text(x + 114, y + 12, sl.band, bn);
+                        if (on && eraseArmed) {
+                            auto warn = marker(21, ink::blood, -2);
+                            warn.align = Align::Right;
+                            text(x + w - 20, y + 14, tr("press X again to erase"), warn);
+                        } else {
+                            auto d = body(14, SDL_Color{94, 87, 77, 255});
+                            d.align = Align::Right;
+                            text(x + w - 22, y + 22, tr(diffWords[std::clamp(sl.difficulty, 0, 3)]), d);
+                        }
+                        int maxStars = 0, rivals = 0;
+                        size_t reached = 0;
+                        for (size_t t = 0; t < sl.tiers.size(); ++t) {
+                            maxStars += 5 * int(sl.tiers[t].songs.size());
+                            rivals += sl.tiers[t].rival >= 0;
+                            if (sl.tierOpen(scores, t))
+                                reached = t;
+                        }
+                        const float ly = y + 66;
+                        star(x + 122, ly + 9, 8, 0, SDL_Color{201, 150, 20, 255}, {0, 0, 0, 0});
+                        const std::string st = std::to_string(sl.totalStars(scores)) + " / " + std::to_string(maxStars);
+                        text(x + 136, ly, st, body(16, ink::marker));
+                        float lx = x + 150 + measure(st, Face::Body, 16) + 22;
+                        const std::string cash = "$ " + grouped(sl.cash);
+                        text(lx, ly, cash, body(16, SDL_Color{47, 122, 82, 255}));
+                        lx += measure(cash, Face::Body, 16) + 26;
+                        text(lx, ly, tr("rivals {} / {}", int(sl.beaten.size()), rivals), body(16, SDL_Color{94, 87, 77, 255}));
+                        // The road so far, and where the band stands on it.
+                        const size_t n = sl.tiers.size();
+                        const float px = x + 120, py = y + 112, step = n > 1 ? 210.f / float(n - 1) : 0;
+                        for (size_t t = 0; t < n; ++t) {
+                            const float cx = px + float(t) * step;
+                            if (t + 1 < n)
+                                rect(cx, py - 1, step, 2, t < reached ? ink::marker : ink::rule);
+                            if (t == reached)
+                                disc(cx, py, 7, 7, ink::marker, ink::marker, 16), disc(cx, py, 4, 4, ink::paper, ink::paper, 16);
+                            else
+                                disc(cx, py, 5, 5, t < reached ? ink::marker : ink::rule, t < reached ? ink::marker : ink::rule, 12);
+                        }
+                        if (n) {
+                            auto vn = body(14, ink::pencil);
+                            vn.maxWidth = 240;
+                            text(px + 226, py - 9, tr(career::venues()[size_t(sl.tiers[reached].venue)].name), vn);
+                        }
+                    }
+                    const auto &sel = slots[size_t(slotRow)];
+                    if (sel.active) {
+                        plate(770, 470, 430, 150);
+                        text(794, 486, sel.band, marker(24, ink::paper));
+                        const int mins = int(sel.secondsPlayed / 60);
+                        const std::pair<std::string, std::string> rows[3] = {
+                            {tr("best streak"), std::to_string(sel.bestStreak)},
+                            {tr("full combos"), std::to_string(sel.fullCombos)},
+                            {tr("played"), mins >= 60 ? tr("{} h {} min", mins / 60, mins % 60) : tr("{} min", mins)}};
+                        for (int r = 0; r < 3; ++r) {
+                            text(794, 528 + r * 28, rows[r].first, body(15, ink::dim));
+                            auto v = body(15, ink::paper);
+                            v.align = Align::Right;
+                            text(1176, 528 + r * 28, rows[r].second, v);
+                        }
+                    }
+                    hints({{glyphAccept, tr("PLAY")}, {"X", tr("ERASE TAPE")}, {glyphBack, tr("BACK")}});
+                } else if (careerSetup >= 0 && charSetup) {
                     // Step one of a new career: make the guitarist, previewed live on stage.
                     text(60, 28, tr("NEW CAREER"), stencil(64, ink::paper));
                     text(560, 58, tr("who's holding the guitar?"), marker(24, ink::acid, -5));
@@ -7087,10 +7260,17 @@ int main(int argc, char **argv) {
                     audio.pause(true);
                     screen = o == "pause" ? Screen::Paused : Screen::Results;
                 }
+                if (frames == 0 && o == "slots" && (screen == Screen::Main || screen == Screen::Language)) {
+                    bandCareer = false;
+                    loadSlots();
+                    pickSlot = true, slotRow = std::getenv("SWITCH_HERO_ROW") ? std::atoi(std::getenv("SWITCH_HERO_ROW")) : 0;
+                    eraseArmed = std::getenv("SWITCH_HERO_ERASE") != nullptr;
+                    screen = Screen::Career;
+                }
                 if (frames == 0 && o == "menu")
                     screen = Screen::Main, mainRow = std::getenv("SWITCH_HERO_ROW") ? std::atoi(std::getenv("SWITCH_HERO_ROW")) : 1,
                     topRow = playRow = std::clamp(mainRow, 0, 4), playMenu = std::getenv("SWITCH_HERO_PLAY") != nullptr;
-                else if (frames == 0 && (screen == Screen::Main || screen == Screen::Language) && o != "library" &&
+                else if (frames == 0 && (screen == Screen::Main || screen == Screen::Language) && o != "library" && o != "slots" &&
                          o != "options" && o != "select" && o != "sections" && o != "lobby" && o != "pause" && o != "results") {
                     if (o == "setup" || o == "character") {
                         careerSetup = std::getenv("SWITCH_HERO_ROW") ? std::atoi(std::getenv("SWITCH_HERO_ROW")) : 2, careerBand = career::bandName(careerSeed);
