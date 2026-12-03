@@ -2089,6 +2089,50 @@ int main(int argc, char **argv) {
         std::unique_ptr<Session> previewSession;
         double previewClock = 1e9;
         SDL_Texture *previewTarget = nullptr;
+        // The live highway preview of Options > Customize, also used by the shop:
+        // `theme` carries the highway to show (the note colours are look::lanes).
+        auto drawHighwayPreview = [&](const Settings &theme, float cx, float top, float h, double ui) {
+                        // Autoplay: frets go down as notes reach the line and stay
+                        // down through sustains; the chart restarts every loop.
+                        const double loop = 5.6, t = std::fmod(ui, loop) - 1.6;
+                        if (!previewSession || t < previewClock)
+                            previewSession = std::make_unique<Session>(previewSong, previewTrack);
+                        previewClock = t;
+                        uint8_t held = 0;
+                        bool open = false;
+                        for (const auto &n : previewTrack.notes) {
+                            if (std::abs(n.time - t) < .03) {
+                                open = open || n.mask == 32;
+                                held |= n.mask & 31;
+                            }
+                            for (int l = 0; l < 5; ++l)
+                                if ((n.mask & (1 << l)) && n.time <= t && t < n.end[size_t(l)])
+                                    held |= uint8_t(1 << l);
+                        }
+                        previewSession->update(t, held, false, open);
+                        if (!previewTarget)
+                            previewTarget = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA8888,
+                                                              SDL_TEXTUREACCESS_TARGET, W, H);
+                        look::flush();
+                        if (previewTarget && SDL_SetRenderTarget(renderer, previewTarget) == 0) {
+                            SDL_SetRenderDrawColor(renderer, 10, 10, 14, 255);
+                            SDL_RenderClear(renderer);
+                            // Sustains are drawn while their head is within this of the line.
+                            const double keep = longestSustain;
+                            longestSustain = std::max(keep, 1.0);
+                            highway(previewSong, *previewSession, theme, t, held, ui);
+                            longestSustain = keep;
+                            look::flush();
+                            SDL_SetRenderTarget(renderer, nullptr);
+                            // The board and fret buttons, cropped from the full frame.
+                            const SDL_Rect crop{300, 96, 680, 604};
+                            const float w = h * crop.w / crop.h;
+                            const SDL_FRect dest{cx - w / 2, top, w, h};
+                            rect(dest.x - 4, dest.y - 4, dest.w + 8, dest.h + 8, {0, 0, 0, 170});
+                            look::flush();
+                            SDL_RenderCopyF(renderer, previewTarget, &crop, &dest);
+                        }
+                            };
         auto startCalibration = [&](bool video) {
             calibratingVideo = video;
             calibration = TapCalibration{};
@@ -5710,6 +5754,18 @@ int main(int argc, char **argv) {
                     }
                     if (!shopItems.empty()) {
                         const auto &sel = *shopItems[std::min(shopRow, shopItems.size() - 1)];
+                        if (sel.kind == career::Item::Board || sel.kind == career::Item::Notes) {
+                            // Highways and note colours: the same live preview as Options > Customize.
+                            rect(744, 150, 470, 438, {20, 18, 16, 240});
+                            Settings theme = settings;
+                            if (sel.kind == career::Item::Board)
+                                theme.highway = sel.value;
+                            else
+                                look::setPalette(size_t(sel.value));
+                            drawHighwayPreview(theme, 979, 168, 404, ui);
+                            if (sel.kind == career::Item::Notes)
+                                look::setPalette(size_t(settings.palette));
+                        }
                         auto cap = marker(24, ink::paper, -2);
                         cap.align = Align::Center;
                         text(930, 600, tr(sel.name) + (career.owns(sel.id) ? std::string() : "   $ " + grouped(sel.price)), cap);
@@ -6054,48 +6110,8 @@ int main(int argc, char **argv) {
                         optionRow(192 + i * spacing, on, r.label, waiting ? tr("PRESS A BUTTON...") : r.value, note,
                                   r.adjust, waiting ? "" : r.glyph, customizing ? 700 : 1200);
                     }
-                    if (customizing && !diagnostics) {
-                        // Autoplay: frets go down as notes reach the line and stay
-                        // down through sustains; the chart restarts every loop.
-                        const double loop = 5.6, t = std::fmod(ui, loop) - 1.6;
-                        if (!previewSession || t < previewClock)
-                            previewSession = std::make_unique<Session>(previewSong, previewTrack);
-                        previewClock = t;
-                        uint8_t held = 0;
-                        bool open = false;
-                        for (const auto &n : previewTrack.notes) {
-                            if (std::abs(n.time - t) < .03) {
-                                open = open || n.mask == 32;
-                                held |= n.mask & 31;
-                            }
-                            for (int l = 0; l < 5; ++l)
-                                if ((n.mask & (1 << l)) && n.time <= t && t < n.end[size_t(l)])
-                                    held |= uint8_t(1 << l);
-                        }
-                        previewSession->update(t, held, false, open);
-                        if (!previewTarget)
-                            previewTarget = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA8888,
-                                                              SDL_TEXTUREACCESS_TARGET, W, H);
-                        look::flush();
-                        if (previewTarget && SDL_SetRenderTarget(renderer, previewTarget) == 0) {
-                            SDL_SetRenderDrawColor(renderer, 10, 10, 14, 255);
-                            SDL_RenderClear(renderer);
-                            // Sustains are drawn while their head is within this of the line.
-                            const double keep = longestSustain;
-                            longestSustain = std::max(keep, 1.0);
-                            highway(previewSong, *previewSession, settings, t, held, ui);
-                            longestSustain = keep;
-                            look::flush();
-                            SDL_SetRenderTarget(renderer, nullptr);
-                            // The board and fret buttons, cropped from the full frame.
-                            const SDL_Rect crop{300, 96, 680, 604};
-                            const float h = 370, w = h * crop.w / crop.h;
-                            const SDL_FRect dest{960 - w / 2, 184, w, h};
-                            rect(dest.x - 4, dest.y - 4, dest.w + 8, dest.h + 8, {0, 0, 0, 170});
-                            look::flush();
-                            SDL_RenderCopyF(renderer, previewTarget, &crop, &dest);
-                        }
-                    }
+                    if (customizing && !diagnostics)
+                        drawHighwayPreview(settings, 960, 184, 370, ui);
                     help = rows[size_t(std::clamp(settingRow, 0, int(rows.size()) - 1))].help;
                     {
                         const auto id = rows[size_t(std::clamp(settingRow, 0, int(rows.size()) - 1))].id;
