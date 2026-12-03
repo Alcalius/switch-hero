@@ -5891,6 +5891,16 @@ int main(int argc, char **argv) {
                 hints({{glyphAccept, tr("FIGHT")}, {"^v", tr("CHOOSE")}, {"<>", tr("SOLO / BAND")}, {glyphBack, tr("BACK")}});
             } else if (screen == Screen::Library) {
                 wall(ui, ink::crt);
+                // The selected cover's colours washed across the right, under everything else.
+                if (!entries.empty() && albumArt) {
+                    look::flush();
+                    SDL_SetTextureAlphaMod(albumArt, 40);
+                    const SDL_FRect wash{700, -40, 640, 640};
+                    SDL_RenderCopyF(renderer, albumArt, nullptr, &wash);
+                    SDL_SetTextureAlphaMod(albumArt, 255);
+                    for (int i = 0; i < 16; ++i) // fade the wash in from the list side
+                        rect(700 + i * 12.f, 0, 12, H, {27, 24, 21, Uint8(240 - i * 15)});
+                }
                 text(58, 24, tr(practiceMode ? "PRACTICE" : battleRun && multiplayer ? "BATTLE" : "QUICKPLAY"), stencil(74, ink::chrome, {116, 122, 138, 255}));
                 text(72, 110, tr("pick a track off the mixtape"), marker(26, {189, 179, 160, 255}, -3));
                 text(470, 118, "\\m/", marker(34, {150, 152, 166, 255}, -14));
@@ -5964,15 +5974,6 @@ int main(int argc, char **argv) {
                     // The album cover is the star: big, tilted a little, its colours
                     // washed across the right of the screen; the burned CD peeks out
                     // from behind it.
-                    if (albumArt) {
-                        look::flush();
-                        SDL_SetTextureAlphaMod(albumArt, 40);
-                        const SDL_FRect wash{700, -40, 640, 640};
-                        SDL_RenderCopyF(renderer, albumArt, nullptr, &wash);
-                        SDL_SetTextureAlphaMod(albumArt, 255);
-                        for (int i = 0; i < 16; ++i) // fade the wash in from the list side
-                            rect(700 + i * 12.f, 0, 12, H, {27, 24, 21, Uint8(240 - i * 15)});
-                    }
                     burnedCd(1138, 262, 124, ui);
                     const float tilt = -4 + hash01(uint32_t(selected) * 977) * 5;
                     if (albumArt)
