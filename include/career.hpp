@@ -50,10 +50,12 @@ struct Item {
     const char *id, *name; // name in English; translated for display
     // Guitar and Jacket are colours (career.guitar / career.jacket); the rest
     // dress the guitarist (career.avatar), Stage switches the fire columns.
-    enum Kind { Guitar, Jacket, Stage, Top, Pants, Shoes, Shape, Finish, Hair, Dye, Head, Glasses, Cut } kind;
+    enum Kind { Guitar, Jacket, Stage, Top, Pants, Shoes, Shape, Finish, Hair, Dye, Head, Glasses, Cut, Board, Notes } kind;
     int price;
     unsigned color; // 0xRRGGBB where the item has a colour
-    int value = 0;  // the style it sets: a shape, finish, hair style, headwear, glasses or jacket cut
+    int value = 0;  // the style it sets: a shape, finish, hair style, headwear, glasses, jacket cut, highway or palette
+    int stars = 0;  // career stars needed before it can be bought
+    int rival = -1; // a prize: free once this rival is beaten, never sold
 };
 const std::vector<Item> &shop();
 const Item *findItem(const std::string &id);
@@ -68,6 +70,8 @@ struct ShopSection {
 };
 const std::vector<ShopSection> &shopSections();
 // Whether the guitarist wears or plays this item now, and putting it on.
+// Highways and note colours are settings, not part of the look: wearing()
+// is false for them and wear() leaves them alone.
 bool wearing(const Career &career, const Item &item);
 void wear(Career &career, avatar::Avatar &look, const Item &item);
 
@@ -90,8 +94,10 @@ struct Career {
     // Careers in save slots keep their own stars (in bandStars) instead of
     // reading scores.cfg, so two tapes never share progress.
     bool ownRecord = false;
-    // Stats for the save slot screen.
+    // Stats for the save slot screen and the band book.
     int bestStreak = 0, fullCombos = 0;
+    std::set<std::string> achievements; // ids from achievementList()
+    int storySeen = -1;                 // the furthest venue whose story note was read
     double secondsPlayed = 0;
     bool stale = false; // setlists from before they were ordered by the charts themselves
     int staleFrom = 0;  // the save's version when stale: 1 unordered, 2 before the extra venues
@@ -115,7 +121,18 @@ struct Career {
     int award(const Gig &gig, size_t tier, int stars);
     static int rate(size_t tier) { return 120 + 90 * int(tier); } // cash per new star
     bool owns(const std::string &id) const;
+    // Whether an item can be had yet: enough stars, and its rival beaten for a prize.
+    bool unlocked(const Scores &scores, const Item &item) const;
 };
+
+// Awards for milestones, each paying a little cash.
+struct Achievement {
+    const char *id, *name, *how; // English; translated for display
+    int cash;
+};
+const std::vector<Achievement> &achievementList();
+// A short note from the venue's promoter, shown when the venue opens.
+const char *storyNote(int venue);
 
 // How hard a chart is to play, from the notes themselves rather than the
 // charter's own rating, which no two charters agree on: notes per second over

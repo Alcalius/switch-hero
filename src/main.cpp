@@ -1642,6 +1642,13 @@ int main(int argc, char **argv) {
         bool careerRun = false;     // the song playing was started from the career
         size_t careerTier = 0, careerSong = 0, shopRow = 0;
         int shopSection = 0, shopCat = 0; // the shop's section (L/R) and category (left/right)
+        auto shopWorn = [&](const career::Item &it) {
+            if (it.kind == career::Item::Board)
+                return settings.highway == it.value;
+            if (it.kind == career::Item::Notes)
+                return settings.palette == it.value;
+            return career::wearing(career, it);
+        };
         auto shopList = [&]() {
             std::vector<const career::Item *> out;
             const auto &sec = career::shopSections()[size_t(shopSection)];
@@ -1697,7 +1704,7 @@ int main(int argc, char **argv) {
                 fs::copy_file(old, first, ec);
         }
         auto careerFile = [&]() { return slotFile(bandCareer, saveSlot); };
-        bool pickSlot = false, eraseArmed = false;
+        bool pickSlot = false, eraseArmed = false, bookOpen = false;
         int slotRow = 0;
         std::array<career::Career, 3> slots;
         auto loadSlots = [&]() {
@@ -1707,6 +1714,25 @@ int main(int argc, char **argv) {
             }
         };
         career.load(slotFile(false, 0)); // the guitarist from tape 1 plays Quickplay too
+        // Highways and note colours are earned in careers: Options offers the
+        // ones bought on any tape, plus the free ones.
+        std::set<int> openBoards, openNotes;
+        auto refreshUnlocks = [&]() {
+            openBoards.clear(), openNotes.clear();
+            auto take = [&](const career::Career &c) {
+                for (const auto &i : career::shop())
+                    if ((i.kind == career::Item::Board || i.kind == career::Item::Notes) && (i.price == 0 || c.owned.count(i.id)))
+                        (i.kind == career::Item::Board ? openBoards : openNotes).insert(i.value);
+            };
+            for (bool band : {false, true})
+                for (int i = 0; i < 3; ++i) {
+                    career::Career c;
+                    c.load(slotFile(band, i));
+                    take(c);
+                }
+            take(career);
+        };
+        refreshUnlocks();
         // Puts the solo or the band career in `career`.
         auto useCareer = [&](bool band) {
             bandCareer = band;
@@ -1727,6 +1753,8 @@ int main(int argc, char **argv) {
             c.pyro = career.pyro && career.owns("stage-pyro");
             c.custom = career.active || charSetup;
             c.avatar = career.avatar;
+            if (career.active)
+                c.bandName = career.band;
             if (charSetup) {
                 c.avatar = charDraft;
                 c.avatar.shape = avatar::starters[charStarter].shape;
@@ -2824,6 +2852,67 @@ int main(int argc, char **argv) {
             };
             // Opens the career in save slot `slot` (Career and Band Career have
             // three each): a blank tape starts the guitarist creator.
+            // The furthest venue open on the current tape.
+            auto furthestTier = [&]() {
+                int f = -1;
+                for (size_t t = 0; t < career.tiers.size(); ++t)
+                    if (career.tierOpen(scores, t))
+                        f = int(t);
+                return f;
+            };
+            auto storyPending = [&]() {
+                return career.active && careerSetup < 0 && !pickSlot && furthestTier() > career.storySeen;
+            };
+            // Awards earned since last time: paid out and announced on the career screen.
+            auto checkAwards = [&]() {
+                if (!career.active || careerSetup >= 0)
+                    return;
+                int fives = 0;
+                bool encore = false, stadium = false, legend = !career.tiers.empty();
+                for (size_t t = 0; t < career.tiers.size(); ++t) {
+                    const auto &tier = career.tiers[t];
+                    for (size_t i = 0; i < tier.songs.size(); ++i) {
+                        const int st = career.stars(scores, tier.songs[i]);
+                        fives += st >= 5;
+                        encore = encore || (st > 0 && i + 1 == tier.songs.size() && tier.songs.size() > 1);
+                        stadium = stadium || (st > 0 && tier.venue == 7);
+                    }
+                    if (!tier.songs.empty() && !career.cleared(scores, tier.songs.back()))
+                        legend = false;
+                }
+                const int f = furthestTier(), beaten = int(career.beaten.size());
+                auto earned = [&](const std::string &id) {
+                    if (id == "first-gig") return career.totalStars(scores) > 0;
+                    if (id == "streak-100") return career.bestStreak >= 100;
+                    if (id == "streak-300") return career.bestStreak >= 300;
+                    if (id == "full-combo") return career.fullCombos > 0;
+                    if (id == "five-stars") return fives > 0;
+                    if (id == "encore") return encore;
+                    if (id == "rival") return beaten >= 1;
+                    if (id == "three-rivals") return beaten >= 3;
+                    if (id == "half-way") return f >= 4;
+                    if (id == "stars-100") return career.totalStars(scores) >= 100;
+                    if (id == "stadium") return stadium;
+                    if (id == "legend") return legend;
+                    return false;
+                };
+                std::string got;
+                int cash = 0;
+                for (const auto &a : career::achievementList())
+                    if (!career.achievements.count(a.id) && earned(a.id)) {
+                        career.achievements.insert(a.id);
+                        cash += a.cash;
+                        got += (got.empty() ? "" : ", ") + std::string(tr(a.name));
+                    }
+                if (got.empty())
+                    return;
+                career.cash += cash;
+                careerNews = tr("AWARD: {}", got);
+                careerCash = tr("+${} cash", grouped(cash));
+                careerNewsAt = now();
+                audio.playSfx(Sfx::Win, .5f);
+                saveCareer();
+            };
             auto enterCareer = [&](int slot) {
                 saveSlot = slot;
                 useCareer(bandCareer);
@@ -3084,7 +3173,24 @@ int main(int argc, char **argv) {
                         audio.playSfx(Sfx::Win, .6f);
                     }
                 }
+            } else if (screen == Screen::Career && bookOpen) {
+                if (back || accept || press(6) || key(SDL_SCANCODE_TAB)) {
+                    bookOpen = false;
+                    audio.playSfx(Sfx::Back);
+                }
+            } else if (screen == Screen::Career && storyPending()) {
+                // A note from the promoter of the newest venue: read it, then play.
+                if (accept || back) {
+                    career.storySeen = furthestTier();
+                    saveCareer();
+                    audio.playSfx(Sfx::Select, .7f);
+                }
             } else if (screen == Screen::Career) {
+                checkAwards();
+                if (press(6) || key(SDL_SCANCODE_TAB)) {
+                    bookOpen = true;
+                    audio.playSfx(Sfx::Select, .7f);
+                }
                 const size_t tiers = career.tiers.size();
                 careerTier = std::min(careerTier, tiers ? tiers - 1 : 0);
                 const size_t songsHere =
@@ -3253,7 +3359,11 @@ int main(int argc, char **argv) {
                 } else if (accept && !list.empty()) {
                     const auto &item = *list[std::min(shopRow, list.size() - 1)];
                     message.clear();
-                    if (!career.owns(item.id)) {
+                    if (!career.owns(item.id) && !career.unlocked(scores, item)) {
+                        audio.playSfx(Sfx::Back);
+                        message = item.rival >= 0 ? tr("Beat {} in a duel to win this", duel::rivals()[size_t(item.rival)].name)
+                                                  : tr("Needs {} career stars", item.stars);
+                    } else if (!career.owns(item.id)) {
                         if (career.cash >= item.price) {
                             career.cash -= item.price;
                             career.owned.insert(item.id);
@@ -3263,11 +3373,22 @@ int main(int argc, char **argv) {
                             message = tr("Not enough cash yet: play more gigs");
                         }
                     }
-                    if (career.owns(item.id) && (item.kind == career::Item::Stage || !career::wearing(career, item))) {
-                        career::wear(career, career.avatar, item);
+                    if (career.owns(item.id) && (item.kind == career::Item::Stage || !shopWorn(item))) {
+                        if (item.kind == career::Item::Board || item.kind == career::Item::Notes) {
+                            (item.kind == career::Item::Board ? settings.highway : settings.palette) = item.value;
+                            if (item.kind == career::Item::Notes)
+                                look::setPalette(size_t(item.value));
+                            try {
+                                settings.save(config);
+                            } catch (const std::exception &e) {
+                                SDL_Log("Switch Hero: %s", e.what());
+                            }
+                        } else
+                            career::wear(career, career.avatar, item);
                         audio.playSfx(Sfx::Toggle);
                     }
                     saveCareer();
+                    refreshUnlocks();
                 }
             } else if (screen == Screen::Sections) {
                 // Choose where the loop starts, then where it ends.
@@ -3895,7 +4016,11 @@ int main(int argc, char **argv) {
                     case Opt::Highway:
                         if (delta || accept) {
                             const int n = int(highwayThemes.size());
-                            settings.highway = (settings.highway + (delta < 0 ? n - 1 : 1)) % n;
+                            for (int step = 0; step < n; ++step) {
+                                settings.highway = (settings.highway + (delta < 0 ? n - 1 : 1)) % n;
+                                if (openBoards.count(settings.highway))
+                                    break;
+                            }
                             if (accept)
                                 audio.playSfx(Sfx::Toggle, .8f);
                         }
@@ -3903,7 +4028,11 @@ int main(int argc, char **argv) {
                     case Opt::Palette:
                         if (delta || accept) {
                             const int n = int(look::palettes().size());
-                            settings.palette = (settings.palette + (delta < 0 ? n - 1 : 1)) % n;
+                            for (int step = 0; step < n; ++step) {
+                                settings.palette = (settings.palette + (delta < 0 ? n - 1 : 1)) % n;
+                                if (openNotes.count(settings.palette))
+                                    break;
+                            }
                             look::setPalette(size_t(settings.palette));
                             if (accept)
                                 audio.playSfx(Sfx::Toggle, .8f);
@@ -5340,7 +5469,139 @@ int main(int argc, char **argv) {
                                  st);
                         }
                     }
-                    hints({{glyphAccept, tr("PLAY")}, {glyphAlt, tr("SHOP")}, {"X", tr("NEW CAREER")}, {glyphBack, tr("BACK")}});
+                    int furthest = -1;
+                    for (size_t t = 0; t < tiers; ++t)
+                        if (career.tierOpen(scores, t))
+                            furthest = int(t);
+                    if (!bookOpen && !(career.active && furthest > career.storySeen))
+                        hints({{glyphAccept, tr("PLAY")}, {glyphAlt, tr("SHOP")}, {"+", tr("BAND BOOK")}, {"X", tr("NEW CAREER")},
+                               {glyphBack, tr("BACK")}});
+                    if (career.active && furthest > career.storySeen && !bookOpen) {
+                        // The promoter's note for the newest venue, taped over everything.
+                        rect(0, 0, W, H, {0, 0, 0, 170});
+                        const int venue = career.tiers[size_t(furthest)].venue;
+                        const float nx = 330, ny = 170, nw = 620, nh = 330;
+                        card(nx, ny, nw, nh, ink::paperLight);
+                        rect(nx + 245, ny - 16, 130, 32, alpha(ink::acid, .85f));
+                        text(nx + 40, ny + 38, std::string(tr(furthest == 0 ? "FIRST STOP" : "NEW VENUE")) + "  /  " +
+                                                   tr("VENUE {} OF {}", furthest + 1, int(tiers)),
+                             body(14, SDL_Color{111, 103, 91, 255}));
+                        auto vn = stencil(36, ink::marker);
+                        vn.outlineWidth = 0, vn.maxWidth = nw - 80;
+                        text(nx + 40, ny + 62, tr(venueList[size_t(venue)].name), vn);
+                        wrapText(nx + 42, ny + 128, nw - 84, tr(career::storyNote(venue)), 19, ink::pencil);
+                        auto sig = marker(24, ink::marker, -3);
+                        sig.align = Align::Right;
+                        text(nx + nw - 40, ny + nh - 60, tr("- the promoter"), sig);
+                        hints({{glyphAccept, tr("LET'S ROCK")}});
+                    }
+                    if (bookOpen) {
+                        // The band book: stats, awards and the posters of every venue played.
+                        wall(ui, ink::crt);
+                        text(60, 26, tr("BAND BOOK"), stencil(56, ink::paper));
+                        text(60 + measure(tr("BAND BOOK"), Face::Stencil, 56) + 22, 50, career.band, marker(26, ink::acid, -4));
+                        // Stats.
+                        card(56, 120, 340, 500);
+                        {
+                            auto hs = stencil(16, ink::marker);
+                            hs.outlineWidth = 0;
+                            text(80, 136, tr("STATS"), hs);
+                            rect(78, 162, 296, 2, ink::marker);
+                            int maxStars = 0, songs = 0, cleared = 0, rivals = 0;
+                            for (const auto &t : career.tiers) {
+                                maxStars += 5 * int(t.songs.size());
+                                rivals += t.rival >= 0;
+                                for (const auto &g : t.songs)
+                                    ++songs, cleared += career.cleared(scores, g);
+                            }
+                            const int mins = int(career.secondsPlayed / 60);
+                            const std::pair<std::string, std::string> rows[] = {
+                                {tr("stars"), std::to_string(career.totalStars(scores)) + " / " + std::to_string(maxStars)},
+                                {tr("songs cleared"), std::to_string(cleared) + " / " + std::to_string(songs)},
+                                {tr("venues open"), std::to_string(furthest + 1) + " / " + std::to_string(tiers)},
+                                {tr("rivals beaten"), std::to_string(career.beaten.size()) + " / " + std::to_string(rivals)},
+                                {tr("best streak"), std::to_string(career.bestStreak)},
+                                {tr("full combos"), std::to_string(career.fullCombos)},
+                                {tr("cash"), "$ " + grouped(career.cash)},
+                                {tr("played"), mins >= 60 ? tr("{} h {} min", mins / 60, mins % 60) : tr("{} min", mins)},
+                            };
+                            for (int r = 0; r < 8; ++r) {
+                                const float y = 178 + r * 52.f;
+                                text(80, y + 14, rows[r].first, body(16, ink::pencil));
+                                auto v = marker(24, ink::marker);
+                                v.align = Align::Right;
+                                text(372, y + 6, rows[r].second, v);
+                                if (r < 7)
+                                    dashed(78, 374, y + 48);
+                            }
+                        }
+                        // Awards.
+                        card(416, 120, 420, 500);
+                        {
+                            auto hs = stencil(16, ink::marker);
+                            hs.outlineWidth = 0;
+                            text(440, 136, tr("AWARDS"), hs);
+                            const auto &list = career::achievementList();
+                            auto n = body(13, SDL_Color{111, 103, 91, 255});
+                            n.align = Align::Right;
+                            text(812, 140, std::to_string(career.achievements.size()) + " / " + std::to_string(list.size()), n);
+                            rect(438, 162, 376, 2, ink::marker);
+                            for (size_t i = 0; i < list.size(); ++i) {
+                                const auto &a = list[i];
+                                const bool got = career.achievements.count(a.id) > 0;
+                                const float y = 172 + float(i) * 37;
+                                if (got)
+                                    star(452, y + 16, 9, 0, SDL_Color{201, 150, 20, 255}, {0, 0, 0, 0});
+                                else
+                                    disc(452, y + 16, 7, 7, ink::rule, ink::rule, 12), disc(452, y + 16, 5, 5, ink::paper, ink::paper, 12);
+                                auto nm = got ? marker(19, ink::marker) : body(15, SDL_Color{150, 140, 122, 255});
+                                nm.maxWidth = 230;
+                                text(470, y + (got ? 2 : 6), tr(a.name), nm);
+                                auto how = body(11, SDL_Color{111, 103, 91, 255});
+                                how.maxWidth = 240;
+                                text(470, y + 22, tr(a.how), how);
+                                auto c = body(14, got ? SDL_Color{47, 122, 82, 255} : SDL_Color{150, 140, 122, 255});
+                                c.align = Align::Right;
+                                text(812, y + 9, "$ " + grouped(a.cash), c);
+                            }
+                        }
+                        // Posters: one for every venue whose encore was played.
+                        {
+                            auto hs = stencil(16, ink::paper);
+                            hs.outlineWidth = 0;
+                            text(860, 136, tr("POSTERS"), hs);
+                            static const unsigned tints[12] = {0x8a5a3a, 0xc8641e, 0x3f7a4a, 0xd0308c, 0x3a3a44, 0xe08a2a,
+                                                               0x3d6bff, 0xd9a93a, 0xb3122e, 0x1ec8aa, 0x9adcff, 0x6a3cff};
+                            for (size_t t = 0; t < std::min<size_t>(tiers, 12); ++t) {
+                                const auto &tier = career.tiers[t];
+                                const float px = 860 + float(t % 2) * 182, py = 168 + float(t / 2) * 74;
+                                const bool won = tier.songs.empty() ? career.beaten.count(tier.rival) > 0
+                                                                    : career.cleared(scores, tier.songs.back());
+                                if (!won) {
+                                    for (float d = px; d < px + 170; d += 12)
+                                        rect(d, py, 6, 2, ink::faint), rect(d, py + 64, 6, 2, ink::faint);
+                                    for (float d = py; d < py + 66; d += 12)
+                                        rect(px, d, 2, 6, ink::faint), rect(px + 168, d, 2, 6, ink::faint);
+                                    auto q = stencil(20, ink::faint);
+                                    q.outlineWidth = 0, q.align = Align::Center;
+                                    text(px + 85, py + 20, "?", q);
+                                    continue;
+                                }
+                                const unsigned tint = tints[size_t(tier.venue) % 12];
+                                const SDL_Color c = {Uint8(tint >> 16), Uint8(tint >> 8), Uint8(tint), 255};
+                                rect(px + 4, py + 6, 170, 66, {0, 0, 0, 110});
+                                rect(px, py, 170, 66, c);
+                                rect(px + 6, py + 6, 158, 54, alpha(ink::ground, .35f));
+                                auto vn = stencil(14, ink::paper);
+                                vn.outlineWidth = 0, vn.maxWidth = 150;
+                                text(px + 12, py + 10, tr(venueList[size_t(tier.venue)].name), vn);
+                                auto live = marker(17, ink::acid, -3);
+                                live.maxWidth = 150;
+                                text(px + 12, py + 32, career.band + " " + tr("live"), live);
+                            }
+                        }
+                        hints({{glyphBack, tr("CLOSE")}});
+                    }
                 } else {
                     text(60, 26, tr("SHOP"), stencil(60, ink::paper));
                     text(60 + measure(tr("SHOP"), Face::Stencil, 60) + 22, 52, tr("dress the part"), marker(24, ink::acid, -5));
@@ -5365,7 +5626,11 @@ int main(int argc, char **argv) {
                     const float cx = 64, cy = 154, cw = 620;
                     const auto &cats = sections[size_t(shopSection)].categories;
                     const float rowH = 44;
-                    const size_t rows = std::max<size_t>(1, shopItems.size());
+                    // Long categories (highways, note colours) scroll eight rows at a time.
+                    const size_t visible = 8;
+                    const size_t rows = std::max<size_t>(1, std::min(visible, shopItems.size()));
+                    const size_t firstRow = shopItems.size() <= visible ? 0
+                                          : std::min(shopItems.size() - visible, shopRow > 3 ? shopRow - 3 : 0);
                     card(cx, cy, cw, 66 + rowH * float(rows) + 44);
                     {
                         float x = cx + 24;
@@ -5386,23 +5651,30 @@ int main(int argc, char **argv) {
                             text(x, cy + 16, ">", body(18, ink::marker));
                         rect(cx + 22, cy + 50, cw - 44, 2, ink::marker);
                     }
-                    for (size_t i = 0; i < shopItems.size(); ++i) {
+                    for (size_t i = firstRow; i < std::min(shopItems.size(), firstRow + visible); ++i) {
                         const auto &it = *shopItems[i];
-                        const float y = cy + 58 + rowH * float(i);
+                        const float y = cy + 58 + rowH * float(i - firstRow);
                         const bool on = i == shopRow;
-                        const bool owned = career.owns(it.id), worn = career::wearing(career, it);
+                        const bool owned = career.owns(it.id), worn = shopWorn(it), open = owned || career.unlocked(scores, it);
                         if (on)
                             highlight(cx + 12, y, cw - 24, rowH - 2);
-                        else if (i + 1 < shopItems.size() && i + 1 != shopRow)
+                        else if (i + 1 < std::min(shopItems.size(), firstRow + visible) && i + 1 != shopRow)
                             dashed(cx + 24, cx + cw - 24, y + rowH - 1);
                         // A swatch: the colour, or a dot for styles.
                         const SDL_Color sw = it.color ? SDL_Color{Uint8(it.color >> 16), Uint8(it.color >> 8), Uint8(it.color), 255}
                                                       : SDL_Color{58, 53, 46, 255};
-                        disc(cx + 42, y + 21, 12, 12, ink::rule, ink::rule, 20);
-                        if (it.color || it.value)
-                            disc(cx + 42, y + 21, 11, 11, sw, sw, 20);
-                        else
-                            disc(cx + 42, y + 21, 10, 10, ink::paper, ink::paper, 20);
+                        if (it.kind == career::Item::Notes) {
+                            // The five fret colours of the palette.
+                            const auto &pal = look::palettes()[size_t(it.value)].lanes;
+                            for (int l = 0; l < 5; ++l)
+                                disc(cx + 30 + l * 7.f, y + 21, 5, 5, pal[size_t(l)], pal[size_t(l)], 10);
+                        } else {
+                            disc(cx + 42, y + 21, 12, 12, ink::rule, ink::rule, 20);
+                            if (it.color || it.value)
+                                disc(cx + 42, y + 21, 11, 11, sw, sw, 20);
+                            else
+                                disc(cx + 42, y + 21, 10, 10, ink::paper, ink::paper, 20);
+                        }
                         auto nm = on ? marker(24, ink::marker) : body(18, ink::pencil);
                         nm.maxWidth = 360;
                         text(cx + 68, y + (on ? 6 : 11), tr(it.name), nm);
@@ -5410,7 +5682,14 @@ int main(int argc, char **argv) {
                                            : owned ? SDL_Color{94, 87, 77, 255}
                                            : career.cash >= it.price ? ink::marker : SDL_Color{150, 140, 122, 255});
                         pr.align = Align::Right;
-                        text(cx + cw - 30, y + 13, worn ? tr("EQUIPPED") : owned ? tr("OWNED") : "$ " + grouped(it.price), pr);
+                        std::string tagText = worn ? tr("EQUIPPED") : owned ? tr("OWNED") : "$ " + grouped(it.price);
+                        if (!open) {
+                            pr.top = pr.bottom = SDL_Color{150, 140, 122, 255};
+                            tagText = it.rival >= 0 ? tr("beat {}", duel::rivals()[size_t(it.rival)].name)
+                                                    : tr("{} stars", it.stars) + "  $ " + grouped(it.price);
+                        } else if (!owned && it.stars)
+                            tagText = "$ " + grouped(it.price);
+                        text(cx + cw - 30, y + 13, tagText, pr);
                     }
                     {
                         int have = 0;
@@ -5418,13 +5697,23 @@ int main(int argc, char **argv) {
                             have += career.owns(i.id);
                         auto own = body(14, SDL_Color{111, 103, 91, 255});
                         text(cx + 24, cy + 66 + rowH * float(rows) + 14, tr("{} / {} owned", have, int(career::shop().size())), own);
+                        if (shopItems.size() > visible) {
+                            auto pos = body(14, SDL_Color{111, 103, 91, 255});
+                            pos.align = Align::Right;
+                            text(cx + cw - 24, cy + 66 + rowH * float(rows) + 14,
+                                 std::to_string(shopRow + 1) + " / " + std::to_string(shopItems.size()), pos);
+                        }
                     }
                     if (!shopItems.empty()) {
                         const auto &sel = *shopItems[std::min(shopRow, shopItems.size() - 1)];
                         auto cap = marker(24, ink::paper, -2);
                         cap.align = Align::Center;
                         text(930, 600, tr(sel.name) + (career.owns(sel.id) ? std::string() : "   $ " + grouped(sel.price)), cap);
-                        if (sel.kind == career::Item::Stage) {
+                        if (sel.kind == career::Item::Board || sel.kind == career::Item::Notes) {
+                            auto pv = body(15, ink::dim);
+                            pv.align = Align::Center;
+                            text(930, 634, tr("equip it here or switch it in Options > Customize"), pv);
+                        } else if (sel.kind == career::Item::Stage) {
                             auto pv = body(15, ink::dim);
                             pv.align = Align::Center;
                             text(930, 634, tr("preview: fire columns in star power"), pv);
@@ -6320,7 +6609,11 @@ int main(int argc, char **argv) {
                     stage::draw(cues);
                 } else {
                     // The video is the same: one picture behind every board.
-                    wall(ui, ink::crt);
+                    // Without one, a concert hall: lights, beams and a crowd.
+                    if (video.active())
+                        wall(ui, ink::crt);
+                    else
+                        concertHall(ui, song->tickAt(time) / song->resolution);
                     backdrop(time - settings.videoMs / 1000);
                 }
                 // Against a rival the boards step aside while the boss walks on
@@ -6816,14 +7109,14 @@ int main(int argc, char **argv) {
                         if (const float w = measure(line, Face::Body, size); w > widest)
                             size = std::max(16.0f, size * widest / w);
                         const float w = measure(line, Face::Body, size), x = 640 - w / 2;
-                        rect(x - 18, 136, w + 36, size + 16, {0, 0, 0, 150});
+                        rect(x - 18, 100, w + 36, size + 16, {0, 0, 0, 150});
                         const std::string done = line.substr(0, sung), rest = line.substr(sung);
                         auto litStyle = body(size, ink::acid);
                         litStyle.glow = alpha(ink::acid, .5f);
                         if (!done.empty())
-                            text(x, 142, done, litStyle);
+                            text(x, 106, done, litStyle);
                         if (!rest.empty())
-                            text(x + measure(done, Face::Body, size), 142, rest,
+                            text(x + measure(done, Face::Body, size), 106, rest,
                                  body(size, upcoming ? ink::faint : SDL_Color{232, 234, 240, 255}));
                     }
                 }
@@ -7220,8 +7513,10 @@ int main(int argc, char **argv) {
                     }
                     if (o == "multi") {
                         const std::string m = std::getenv("SWITCH_HERO_MULTI") ? std::getenv("SWITCH_HERO_MULTI") : "band";
-                        multiMode = m == "duel" ? MultiMode::BandDuel : m == "battle" ? MultiMode::Battle : MultiMode::Band;
-                        careerRun = multiMode != MultiMode::Battle, battleRun = multiMode == MultiMode::Battle;
+                        multiMode = m == "duel" ? MultiMode::BandDuel : m == "battle" ? MultiMode::Battle
+                                  : m == "versus" ? MultiMode::Versus : MultiMode::Band;
+                        careerRun = multiMode == MultiMode::Band || multiMode == MultiMode::BandDuel,
+                        battleRun = multiMode == MultiMode::Battle;
                         careerTier = multiMode == MultiMode::BandDuel ? career.tiers.size() - 1 : std::min<size_t>(careerTier, 3);
                         duelRival = multiMode == MultiMode::BandDuel ? career.tiers.back().rival : -1;
                         std::string want = std::getenv("SWITCH_HERO_SONG") ? std::getenv("SWITCH_HERO_SONG") : "";
@@ -7373,6 +7668,12 @@ int main(int argc, char **argv) {
                     }
                     if (const char *lk = std::getenv("SWITCH_HERO_LOOK"))
                         charDraft = career.avatar = avatar::parse(lk);
+                    bookOpen = std::getenv("SWITCH_HERO_BOOK") != nullptr;
+                    if (const char *st = std::getenv("SWITCH_HERO_STORY"))
+                        career.storySeen = std::atoi(st);
+                    if (const char *bt = std::getenv("SWITCH_HERO_BEATEN"))
+                        for (int r = 0; r < std::atoi(bt); ++r)
+                            career.beaten.insert(r);
                     if (const char *t = std::getenv("SWITCH_HERO_TIER"))
                         careerTier = size_t(std::atoi(t));
                     if (const char *r = std::getenv("SWITCH_HERO_ROW"))

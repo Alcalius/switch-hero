@@ -13,6 +13,7 @@
 #include "stage.hpp"
 #include "look.hpp"
 #include <algorithm>
+#include <cctype>
 #include <array>
 #include <cmath>
 #include <cstdlib>
@@ -291,6 +292,7 @@ V3 hexColor(unsigned c) { return {((c >> 16) & 255) / 255.f, ((c >> 8) & 255) / 
 V3 guitarFinish{.12f, .62f, .6f}, jacketColour{.1f, .1f, .11f};
 bool pyroOn = false;
 bool customOn = false, closeupOn = false;
+std::string bandOnDrum;
 avatar::Avatar playerLook;
 int rivalOn = -1;
 V3 rivalSpot{-2.05f, 0, .5f};
@@ -350,7 +352,9 @@ void trunk(const Rig &k, const Style &s) {
         // A slim waist that opens to the shoulders, and a bust under the shirt.
         frustum(k.pelvis + k.body.u * .06f, k.pelvis + k.body.u * .26f, k.body.f, .145f, .095f, .11f, .085f, s.top);
         frustum(k.pelvis + k.body.u * .26f, k.pelvis + k.body.u * .5f, k.body.f, .11f, .085f, .165f, .1f, s.top);
-        ellipsoid(k.pelvis + k.body.u * .37f + k.body.f * .05f, k.body, .1f, .058f, .055f, s.top, 10, 5);
+        for (int side : {-1, 1})
+            ellipsoid(k.pelvis + k.body.u * .37f + k.body.f * .05f + k.body.r * (side * .047f), k.body, .052f, .046f, .04f,
+                      s.top, 8, 5);
     } else
         frustum(k.pelvis + k.body.u * .06f, k.pelvis + k.body.u * .5f, k.body.f, .15f, .1f, .21f, .12f, s.top);
     // An open jacket: two panels over the shirt.
@@ -376,6 +380,9 @@ void head(const Rig &k, const Style &s, float swing) {
     case 3: // star shades: big and loud
         for (int side : {-1, 1})
             box(h.at(c, side * .048f, .014f, .104f), h, .042f, .03f, .014f, {1, .82f, .25f});
+        break;
+    case 4: // MK-77's visor: one red bar across the eyes
+        box(h.at(c, 0, .014f, .104f), h, .1f, .018f, .016f, {.95f, .12f, .18f});
         break;
     default: break;
     }
@@ -1327,7 +1334,7 @@ void draw(const Cues &input) {
 
     vl = &venueLooks[c.venue >= 0 && c.venue < 12 ? c.venue : 12];
     guitarFinish = hexColor(c.guitarColor), jacketColour = hexColor(c.jacketColor), pyroOn = c.pyro;
-    customOn = c.custom, playerLook = c.avatar, closeupOn = c.closeup;
+    customOn = c.custom, playerLook = c.avatar, closeupOn = c.closeup, bandOnDrum = c.bandName;
     rivalOn = c.rival >= 0 && c.rival <= 6 ? c.rival : -1;
     rivalColour = hexColor(c.rivalColor);
     rivalHurt = ease(c.time - c.rivalHurtAt, .6), rivalStrike = ease(c.time - c.rivalStrikeAt, .8);
@@ -1387,6 +1394,22 @@ void draw(const Cues &input) {
         guitarist(s);
     }
     flushTris();
+    if (!bandOnDrum.empty() && (rivalOn < 0 || c.bandDuel)) {
+        // The band's name painted on the kick drum's front head.
+        const V3 v = cam.view({0, .8f, -4.15f + .62f + .21f});
+        if (v.z > .3f) {
+            const SDL_FPoint q = cam.screen(v);
+            look::Style st;
+            st.face = look::Face::Stencil, st.align = look::Align::Center;
+            st.size = std::clamp(cam.focal * .1f / v.z, 8.0f, 60.0f);
+            st.top = st.bottom = {35, 32, 28, 255};
+            std::string name = bandOnDrum;
+            for (auto &ch : name)
+                ch = char(std::toupper(static_cast<unsigned char>(ch)));
+            st.maxWidth = cam.focal * .46f / v.z;
+            text(q.x, q.y - st.size * .6f, name, st);
+        }
+    }
     beams(s, key, level);
     if (s.miss > 0) {
         const V3 v = cam.view({2.3f, 1.7f, -.1f});

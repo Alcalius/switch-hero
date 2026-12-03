@@ -18,7 +18,7 @@ struct Avatar {
     unsigned pants = 0x33425f, shoes = 0x1f1a17;
     int headwear = 0;      // 0 none, 1 beanie, 2 cap, 3 cowboy hat, 4 bandana
     unsigned headColor = 0x1a1a1c;
-    int glasses = 0;       // 0 none, 1 dark shades, 2 round, 3 star shades
+    int glasses = 0;       // 0 none, 1 dark shades, 2 round, 3 star shades, 4 visor
     int shape = 0;         // 0 offset, 1 single-cut, 2 double-cut, 3 arrow, 4 star
     int finish = 0;        // 0 solid, 1 two-tone, 2 sunburst, 3 racing stripes, 4 checkerboard, 5 flames
     unsigned finish2 = 0xefe6d2; // the second colour of two-tone and stripes
@@ -85,7 +85,7 @@ inline Avatar parse(const std::string &line) {
         else if (k == "shoes") a.shoes = hex;
         else if (k == "headwear") a.headwear = clampTo(n, 0, 4);
         else if (k == "headcolor") a.headColor = hex;
-        else if (k == "glasses") a.glasses = clampTo(n, 0, 3);
+        else if (k == "glasses") a.glasses = clampTo(n, 0, 4);
         else if (k == "shape") a.shape = clampTo(n, 0, 4);
         else if (k == "finish") a.finish = clampTo(n, 0, 5);
         else if (k == "finish2") a.finish2 = hex;
