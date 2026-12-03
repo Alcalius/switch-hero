@@ -14,10 +14,13 @@ constexpr int W = 1280, H = 720;
 extern SDL_Renderer *renderer;
 
 namespace ink {
-const SDL_Color white = {236, 236, 240, 255}, dim = {150, 150, 162, 255}, faint = {90, 90, 102, 255},
-                acid = {168, 255, 62, 255}, blood = {226, 32, 44, 255}, crt = {70, 150, 255, 255},
-                marker = {18, 18, 22, 255}, chrome = {250, 250, 255, 255}, steel = {120, 124, 136, 255},
-                power = {90, 200, 255, 255};
+// Mixtape palette: cream paper and ink on a warm dark ground, one highlighter yellow.
+const SDL_Color white = {239, 230, 210, 255}, dim = {189, 179, 160, 255}, faint = {138, 129, 115, 255},
+                acid = {255, 210, 63, 255}, blood = {200, 50, 43, 255}, crt = {255, 190, 110, 255},
+                marker = {35, 32, 28, 255}, chrome = {239, 230, 210, 255}, steel = {239, 230, 210, 255},
+                power = {90, 200, 255, 255}, paper = {239, 230, 210, 255}, paperLight = {246, 239, 223, 255},
+                pencil = {58, 53, 46, 255}, rule = {184, 173, 151, 255}, ground = {27, 24, 21, 255},
+                mint = {122, 211, 168, 255};
 }
 // Fret lane colours (green, red, yellow, blue, orange, open) of the palette
 // in use. setPalette() changes them.
@@ -106,7 +109,11 @@ void grade(double time);
 // three to lose, so it is the first thing to drop when frames are tight.
 void setGrain(bool on);
 void tape(float cx, float cy, float w, float h, float angleDeg, float shade = 1);
-void plate(float x, float y, float w, float h); // brushed metal panel with screws
+void plate(float x, float y, float w, float h); // dark warm panel (light text on it)
+// A J-card: a cream paper card with a soft drop shadow (dark text on it).
+void card(float x, float y, float w, float h, SDL_Color paper = ink::paper);
+// A highlighter swipe behind a selected row.
+void highlight(float x, float y, float w, float h, SDL_Color c = ink::acid);
 void burnedCd(float cx, float cy, float r, double time);
 // Album art, if the song folder ships any. Decoding touches no SDL state, so
 // it can run on a loader thread; uploading must happen on the main thread.

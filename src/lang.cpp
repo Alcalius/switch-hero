@@ -23,6 +23,16 @@ const std::tuple<const char *, const char *, const char *> translationTable[] = 
     {"DOWNLOAD SONGS", "BAIXAR MÚSICAS", "DESCARGAR CANCIONES"},
     {"OPTIONS", "OPÇÕES", "OPCIONES"},
     {"QUIT", "SAIR", "SALIR"},
+    // Mixtape menus
+    {"pick your gig", "escolha seu show", "elige tu tocada"},
+    {"game modes", "modos de jogo", "modos de juego"},
+    {"main menu", "menu principal", "menú principal"},
+    {"My Library", "Minha Biblioteca", "Mi Biblioteca"},
+    {"1 PLAYER", "1 JOGADOR", "1 JUGADOR"},
+    {"SOLO OR 2-4", "SOLO OU 2-4", "SOLO O 2-4"},
+    {"DOCK", "DOCK", "DOCK"},
+    {"career, band, quickplay, multiplayer and battle", "carreira, banda, jogo rápido, multijogador e batalha", "carrera, banda, partida rápida, multijugador y batalla"},
+    {"liner notes", "encarte", "notas del disco"},
     // Career mode
     {"Setlists rebuilt: easiest charts first, harder every venue", "Setlists refeitos: das mais fáceis às mais difíceis, subindo a cada casa", "Setlists rehechos: de las más fáciles a las más difíciles, subiendo en cada local"},
     {"YOU", "VOCÊ", "TÚ"},

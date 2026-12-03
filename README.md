@@ -656,9 +656,9 @@ list, decoded with the vendored public-domain `stb_image.h`.
 
 | Font | Use | License |
 |---|---|---|
-| Black Ops One | stencil headings, score | SIL Open Font License 1.1 |
+| Archivo Black | headings, score | SIL Open Font License 1.1 |
 | Permanent Marker | Sharpie handwriting | Apache License 2.0 |
-| Russo One | body text | SIL Open Font License 1.1 |
+| DM Mono | body text | SIL Open Font License 1.1 |
 
 The frame is finished with a single grade pass (vignette, CRT scanlines and a
 tiling film grain), drawn by `look::grade()` **after everything else**, once,
