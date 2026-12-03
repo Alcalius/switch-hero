@@ -1684,6 +1684,10 @@ int main(int argc, char **argv) {
             }
         };
         // What the band wears on stage: the equipped shop items, or one being previewed.
+        // A new career starts by making the guitarist (then the difficulty).
+        bool charSetup = false;
+        int charRow = 0, charStarter = 0;
+        avatar::Avatar charDraft;
         auto dress = [&](stage::Cues &c, const career::Item *preview) {
             auto colour = [&](const std::string &id, unsigned fallback) {
                 const career::Item *i = career::findItem(id);
@@ -1691,6 +1695,13 @@ int main(int argc, char **argv) {
             };
             c.guitarColor = colour(career.guitar, 0x1f9e99), c.jacketColor = colour(career.jacket, 0x1a1a1c);
             c.pyro = career.pyro && career.owns("stage-pyro");
+            c.custom = career.active || charSetup;
+            c.avatar = career.avatar;
+            if (charSetup) {
+                c.avatar = charDraft;
+                c.avatar.shape = avatar::starters[charStarter].shape;
+                c.guitarColor = colour(avatar::starters[charStarter].item, 0x1f9e99);
+            }
             if (preview && preview->kind == career::Item::Guitar)
                 c.guitarColor = preview->color;
             else if (preview && preview->kind == career::Item::Jacket)
@@ -2853,6 +2864,7 @@ int main(int argc, char **argv) {
                         useCareer(mainRow == 1);
                         if (!career.active) {
                             careerSetup = 1, careerBand = career::bandName(careerSeed);
+                            charSetup = true, charRow = 0, charStarter = 0, charDraft = avatar::Avatar{};
                         } else {
                             careerSetup = -1;
                             if (career.stale) {
@@ -2911,6 +2923,37 @@ int main(int argc, char **argv) {
                     else
                         running = false;
                 }
+            } else if (screen == Screen::Career && careerSetup >= 0 && charSetup) {
+                // Step one of a new career: the guitarist.
+                constexpr int rows = 6;
+                if (up || down) {
+                    charRow = (charRow + rows + (down ? 1 : -1)) % rows;
+                    audio.playSfx(Sfx::Move);
+                }
+                if (left || right) {
+                    const int d = right ? 1 : -1;
+                    auto wrapTo = [](int v, int n) { return (v % n + n) % n; };
+                    switch (charRow) {
+                    case 0: charDraft.body = wrapTo(charDraft.body + d, 2); break;
+                    case 1: charDraft.skin = wrapTo(charDraft.skin + d, avatar::Skins); break;
+                    case 2: charDraft.hair = avatar::hairStyles[wrapTo(avatar::hairChoice(charDraft.hair) + d, avatar::HairChoices)]; break;
+                    case 3: charDraft.hairColor = wrapTo(charDraft.hairColor + d, avatar::HairColors); break;
+                    case 4: charStarter = wrapTo(charStarter + d, 3); break;
+                    default: break;
+                    }
+                    if (charRow < 5)
+                        audio.playSfx(Sfx::Toggle);
+                }
+                if (back) {
+                    audio.playSfx(Sfx::Back);
+                    charSetup = false, careerSetup = -1;
+                    screen = career.active ? Screen::Career : Screen::Main;
+                } else if (accept) {
+                    if (charRow < 5)
+                        charRow = 5, audio.playSfx(Sfx::Move);
+                    else
+                        charSetup = false, audio.playSfx(Sfx::Select, .7f);
+                }
             } else if (screen == Screen::Career && careerSetup >= 0) {
                 // A new career: name the band, pick the difficulty, build the setlists.
                 if (up || down) {
@@ -2929,9 +2972,9 @@ int main(int argc, char **argv) {
                 }
 #endif
                 if (back) {
+                    // Back to the guitarist, step one.
                     audio.playSfx(Sfx::Back);
-                    careerSetup = -1;
-                    screen = Screen::Main;
+                    charSetup = true;
                 } else if (accept) {
                     auto tiers = buildTiers(careerSetup);
                     if (tiers.empty()) {
@@ -2946,6 +2989,11 @@ int main(int argc, char **argv) {
                         if (keep.active)
                             career.cash = keep.cash, career.owned = keep.owned, career.guitar = keep.guitar,
                             career.jacket = keep.jacket, career.pyro = keep.pyro;
+                        // The guitarist from step one, with the first guitar picked there.
+                        career.avatar = charDraft;
+                        career.avatar.shape = avatar::starters[charStarter].shape;
+                        career.guitar = avatar::starters[charStarter].item;
+                        career.owned.insert(career.guitar);
                         saveCareer();
                         careerSetup = -1, careerTier = 0, careerSong = 0;
                         careerNews = tr("{} is born. First stop: {}", career.band,
@@ -2978,6 +3026,8 @@ int main(int argc, char **argv) {
                     // A new career: same cash and shop, new band and setlists.
                     audio.playSfx(Sfx::Select, .7f);
                     careerSetup = career.difficulty, careerBand = career.band;
+                    charSetup = true, charRow = 0, charDraft = career.avatar;
+                    charStarter = 0;
                 } else if (back) {
                     audio.playSfx(Sfx::Back);
                     screen = Screen::Main;
@@ -4792,9 +4842,18 @@ int main(int argc, char **argv) {
                     cues.rival = duel::finalBoss, cues.rivalColor = duel::rivals()[size_t(duel::finalBoss)].color,
                     cues.bandDuel = true; // the boss waits on his stage with the band across from him
                 const auto &items = career::shop();
+                cues.closeup = charSetup && careerSetup >= 0;
+                if (cues.closeup)
+                    cues.venue = 7; // warm white light, so the colours read true
                 dress(cues, screen == Screen::Shop ? &items[std::min(shopRow, items.size() - 1)] : nullptr);
                 stage::draw(cues);
-                rect(0, 0, W, H, {0, 0, 0, 110});
+                if (cues.closeup) {
+                    // Keep the guitarist bright on the right; dim behind the card.
+                    rect(0, 0, 700, H, {0, 0, 0, 150});
+                    for (int i = 0; i < 20; ++i)
+                        rect(700 + i * 10, 0, 10, H, {0, 0, 0, Uint8(150 - i * 7)});
+                } else
+                    rect(0, 0, W, H, {0, 0, 0, 110});
                 auto gold = SDL_Color{255, 196, 40, 255}, lockInk = SDL_Color{120, 111, 98, 255};
                 auto wrap = [&](float x, float y, float width, const std::string &textIn, float size, SDL_Color ink) {
                     std::istringstream words(textIn);
@@ -4817,7 +4876,80 @@ int main(int argc, char **argv) {
                     text(1220, 24, "$ " + grouped(career.cash), c);
                 };
                 static const char *const diffNames[4] = {"EASY", "MEDIUM", "HARD", "EXPERT"};
-                if (careerSetup >= 0) {
+                if (careerSetup >= 0 && charSetup) {
+                    // Step one of a new career: make the guitarist, previewed live on stage.
+                    text(60, 28, tr("NEW CAREER"), stencil(64, ink::paper));
+                    text(560, 58, tr("who's holding the guitar?"), marker(24, ink::acid, -5));
+                    text(64, 108, tr("step 1 of 2: your guitarist, then the difficulty"), body(16, ink::dim));
+                    const float cx = 64, cy = 150, cw = 590;
+                    const float rowH = 56;
+                    card(cx, cy, cw, 52 + rowH * 6);
+                    {
+                        auto hs = stencil(16, ink::marker);
+                        hs.outlineWidth = 0;
+                        text(cx + 24, cy + 16, tr("YOUR GUITARIST"), hs);
+                        auto bn = body(13, SDL_Color{111, 103, 91, 255});
+                        bn.align = Align::Right;
+                        text(cx + cw - 24, cy + 19, careerBand, bn);
+                        rect(cx + 22, cy + 42, cw - 44, 2, ink::marker);
+                    }
+                    auto swatch = [&](float x, float y, unsigned hex, bool on) {
+                        const SDL_Color c = {Uint8(hex >> 16), Uint8(hex >> 8), Uint8(hex), 255};
+                        if (on)
+                            disc(x, y, 17, 17, ink::marker, ink::marker, 24), disc(x, y, 15, 15, ink::paper, ink::paper, 24);
+                        disc(x, y, 13, 13, ink::rule, ink::rule, 24);
+                        disc(x, y, 12, 12, c, c, 24);
+                    };
+                    static const char *const labels[6] = {"Body", "Skin", "Hair", "Hair color", "First guitar", "Next: difficulty"};
+                    for (int i = 0; i < 6; ++i) {
+                        const float y = cy + 50 + rowH * i;
+                        const bool on = i == charRow;
+                        if (on)
+                            highlight(cx + 12, y, cw - 24, rowH - 4);
+                        else if (i < 5 && i + 1 != charRow)
+                            dashed(cx + 24, cx + cw - 24, y + rowH - 2);
+                        char num[4];
+                        std::snprintf(num, sizeof num, "%02d", i + 1);
+                        text(cx + 28, y + 17, num, body(14, ink::marker));
+                        if (i == 5) {
+                            text(cx + 70, y + 8, tr(labels[i]), marker(on ? 28 : 25, on ? ink::marker : ink::pencil));
+                            auto arrow = body(18, ink::marker);
+                            arrow.align = Align::Right;
+                            text(cx + cw - 30, y + 15, ">", arrow);
+                            continue;
+                        }
+                        text(cx + 70, y + 15, tr(labels[i]), body(19, on ? ink::marker : ink::pencil));
+                        const float right = cx + cw - 34;
+                        auto value = [&](const std::string &v) {
+                            auto st = marker(on ? 26 : 23, on ? ink::marker : ink::pencil);
+                            st.align = Align::Right;
+                            text(right - 24, y + 9, v, st);
+                            auto ar = body(16, on ? ink::marker : ink::rule);
+                            ar.align = Align::Center;
+                            text(right - 32 - measure(v, Face::Marker, on ? 26 : 23), y + 15, "<", ar);
+                            text(right, y + 15, ">", ar);
+                        };
+                        if (i == 0)
+                            value(tr(avatar::bodyNames[charDraft.body]));
+                        else if (i == 2)
+                            value(tr(avatar::hairNames[avatar::hairChoice(charDraft.hair)]));
+                        else if (i == 4)
+                            value(tr(avatar::starters[charStarter].name));
+                        else if (i == 1)
+                            for (int k = 0; k < avatar::Skins; ++k)
+                                swatch(right - 10 - (avatar::Skins - 1 - k) * 38, y + 26, avatar::skinTones[k], k == charDraft.skin);
+                        else
+                            for (int k = 0; k < avatar::HairColors; ++k)
+                                swatch(right - 10 - (avatar::HairColors - 1 - k) * 38, y + 26, avatar::hairTones[k],
+                                       k == charDraft.hairColor);
+                    }
+                    text(cx + 4, cy + 52 + rowH * 6 + 18,
+                         tr("first guitars: Teal Offset, Sunburst Single-Cut, Black Arrow"), body(15, ink::faint));
+                    auto live = marker(22, ink::paper, -3);
+                    live.align = Align::Center;
+                    text(930, 620, tr("live on stage"), live);
+                    hints({{glyphAccept, tr("NEXT")}, {"<>", tr("CHANGE")}, {glyphBack, tr("BACK")}});
+                } else if (careerSetup >= 0) {
                     auto head = stencil(64, ink::chrome, {116, 122, 138, 255});
                     head.glow = alpha(ink::crt, .5f);
                     text(60, 28, tr(bandCareer ? "NEW BAND CAREER" : "NEW CAREER"), head);
@@ -6942,8 +7074,11 @@ int main(int argc, char **argv) {
                     topRow = playRow = std::clamp(mainRow, 0, 4), playMenu = std::getenv("SWITCH_HERO_PLAY") != nullptr;
                 else if (frames == 0 && (screen == Screen::Main || screen == Screen::Language) && o != "library" &&
                          o != "options" && o != "select" && o != "sections" && o != "lobby" && o != "pause" && o != "results") {
-                    if (o == "setup") {
+                    if (o == "setup" || o == "character") {
                         careerSetup = std::getenv("SWITCH_HERO_ROW") ? std::atoi(std::getenv("SWITCH_HERO_ROW")) : 2, careerBand = career::bandName(careerSeed);
+                        charSetup = o == "character", charRow = careerSetup;
+                        if (const char *st = std::getenv("SWITCH_HERO_STARTER"))
+                            charStarter = std::clamp(std::atoi(st), 0, 2);
                     } else {
                         if (!career.active) {
                             std::vector<std::pair<fs::path, std::pair<std::string, std::string>>> pool;
@@ -6956,6 +7091,8 @@ int main(int argc, char **argv) {
                         }
                         careerSetup = -1;
                     }
+                    if (const char *lk = std::getenv("SWITCH_HERO_LOOK"))
+                        charDraft = career.avatar = avatar::parse(lk);
                     if (const char *t = std::getenv("SWITCH_HERO_TIER"))
                         careerTier = size_t(std::atoi(t));
                     if (const char *r = std::getenv("SWITCH_HERO_ROW"))

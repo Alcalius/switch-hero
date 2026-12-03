@@ -244,6 +244,8 @@ void Career::load(const fs::path &path) {
                 guitar = parts[1];
             else if (k == "jacket" && parts.size() > 1 && findItem(parts[1]))
                 jacket = parts[1];
+            else if (k == "avatar" && parts.size() > 1)
+                avatar = avatar::parse(parts[1]);
             else if (k == "pyro" && parts.size() > 1)
                 pyro = parts[1] == "1";
             else if (k == "owned" && parts.size() > 1 && findItem(parts[1]))
@@ -294,7 +296,7 @@ void Career::save(const fs::path &path) const {
         for (const auto &[folder, stars] : bandStars)
             out << "bandstars\t" << field(folder) << '\t' << stars << '\n';
         out << "band\t" << field(band) << "\ndifficulty\t" << difficulty << "\ncash\t" << cash << "\nguitar\t" << guitar
-            << "\njacket\t" << jacket << "\npyro\t" << (pyro ? 1 : 0) << '\n';
+            << "\njacket\t" << jacket << "\npyro\t" << (pyro ? 1 : 0) << "\navatar\t" << avatar::serialize(avatar) << '\n';
         for (const auto &id : owned)
             out << "owned\t" << id << '\n';
         for (int r : beaten)

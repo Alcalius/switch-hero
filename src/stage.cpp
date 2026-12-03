@@ -290,6 +290,8 @@ const VenueLook *vl = &venueLooks[12];
 V3 hexColor(unsigned c) { return {((c >> 16) & 255) / 255.f, ((c >> 8) & 255) / 255.f, (c & 255) / 255.f}; }
 V3 guitarFinish{.12f, .62f, .6f}, jacketColour{.1f, .1f, .11f};
 bool pyroOn = false;
+bool customOn = false, closeupOn = false;
+avatar::Avatar playerLook;
 int rivalOn = -1;
 V3 rivalSpot{-2.05f, 0, .5f};
 int outcome = 0; // after a duel: 1 the player won, -1 the rival won
@@ -299,8 +301,13 @@ float rivalHurt = 0, rivalStrike = 0;
 // ------------------------------------------------------------ people
 struct Style {
     V3 skin, top, jacket, pants, shoes, hair;
-    int hairStyle; // 0 platinum crop, 1 long, 2 beanie and beard, 3 bob
+    int hairStyle; // 0 platinum crop, 1 long, 2 beanie and beard, 3 bob, 4 mohawk, 5 ponytail, 6 bun, 7 buzz cut
     bool sleeves;  // jacket sleeves down to the wrist
+    int glasses = 1;      // 0 none, 1 dark shades, 2 round, 3 star shades
+    int headwear = 0;     // 0 none, 1 beanie, 2 cap, 3 cowboy hat, 4 bandana
+    V3 headColor{.1f, .1f, .11f};
+    bool woman = false;   // a slimmer build
+    bool jacketOn = true; // false: the shirt alone
 };
 struct Rig {
     Frame body, head;
@@ -336,21 +343,36 @@ void legs(const Rig &k, const Style &s) {
     }
 }
 void trunk(const Rig &k, const Style &s) {
-    box(k.pelvis, k.body, .17f, .09f, .11f, s.pants);
-    frustum(k.pelvis + k.body.u * .06f, k.pelvis + k.body.u * .5f, k.body.f, .15f, .1f, .21f, .12f, s.top);
+    const float w = s.woman ? .86f : 1;
+    box(k.pelvis, k.body, .17f * (s.woman ? .97f : 1), .09f, .11f, s.pants);
+    frustum(k.pelvis + k.body.u * .06f, k.pelvis + k.body.u * .5f, k.body.f, .15f * (s.woman ? .9f : 1), .1f, .21f * w,
+            .12f, s.top);
     // An open jacket: two panels over the shirt.
-    for (int side : {-1, 1}) {
-        const V3 b = k.pelvis + k.body.u * .07f + k.body.r * (side * .12f) + k.body.f * .02f;
-        const V3 t = k.pelvis + k.body.u * .5f + k.body.r * (side * .16f) + k.body.f * .02f;
-        frustum(b, t, k.body.f, .055f, .1f, .07f, .12f, s.jacket);
-    }
+    if (s.jacketOn)
+        for (int side : {-1, 1}) {
+            const V3 b = k.pelvis + k.body.u * .07f + k.body.r * (side * .12f * w) + k.body.f * .02f;
+            const V3 t = k.pelvis + k.body.u * .5f + k.body.r * (side * .16f * w) + k.body.f * .02f;
+            frustum(b, t, k.body.f, .055f * w, .1f, .07f * w, .12f, s.jacket);
+        }
     cylinder(k.neck - k.body.u * .04f, k.headC - k.head.u * .06f, .05f, .045f, s.skin, 6);
 }
 void head(const Rig &k, const Style &s, float swing) {
     const Frame &h = k.head;
     const V3 c = k.headC;
     ellipsoid(c, h, .1f, .125f, .11f, s.skin);
-    box(h.at(c, 0, .01f, .1f), h, .085f, .02f, .02f, {.05f, .05f, .07f}); // dark glasses
+    switch (s.glasses) {
+    case 1: box(h.at(c, 0, .01f, .1f), h, .085f, .02f, .02f, {.05f, .05f, .07f}); break; // dark glasses
+    case 2: // round glasses: two small lenses and a bridge
+        for (int side : {-1, 1})
+            ellipsoid(h.at(c, side * .042f, .012f, .105f), h, .03f, .026f, .012f, {.32f, .22f, .12f}, 8, 4);
+        box(h.at(c, 0, .016f, .108f), h, .014f, .004f, .006f, {.32f, .22f, .12f});
+        break;
+    case 3: // star shades: big and loud
+        for (int side : {-1, 1})
+            box(h.at(c, side * .048f, .014f, .104f), h, .042f, .03f, .014f, {1, .82f, .25f});
+        break;
+    default: break;
+    }
     box(h.at(c, 0, -.04f, .11f), h, .015f, .025f, .02f, s.skin);          // nose
     switch (s.hairStyle) {
     case 0: { // platinum crop with a few spikes
@@ -379,12 +401,52 @@ void head(const Rig &k, const Style &s, float swing) {
         box(h.at(c, 0, -.09f, .06f), h, .085f, .055f, .06f, {.2f, .12f, .07f});
         break;
     }
+    case 4: { // mohawk: a tall crest over a shaved head
+        ellipsoid(h.at(c, 0, .02f, -.01f), h, .104f, .11f, .114f, s.skin * .8f, 10, 4, 0);
+        for (int i = 0; i < 5; ++i) {
+            const float z = .07f - i * .04f;
+            box(h.at(c, 0, .13f + .01f * std::sin(float(i)), z), h, .018f, .05f + swing * .01f, .02f, s.hair);
+        }
+        break;
+    }
+    case 5: { // ponytail
+        ellipsoid(h.at(c, 0, .025f, -.01f), h, .112f, .118f, .12f, s.hair, 10, 4, 0);
+        const V3 tie = h.at(c, 0, .02f, -.12f);
+        cylinder(tie, tie + V3{swing * .12f, -.26f, -.06f}, .045f, .02f, s.hair, 6);
+        break;
+    }
+    case 6: { // bun on top
+        ellipsoid(h.at(c, 0, .025f, -.01f), h, .112f, .118f, .12f, s.hair, 10, 4, 0);
+        ellipsoid(h.at(c, 0, .13f, -.05f), h, .055f, .05f, .055f, s.hair, 8, 5);
+        break;
+    }
+    case 7: // buzz cut
+        ellipsoid(h.at(c, 0, .02f, -.01f), h, .104f, .11f, .114f, s.hair, 10, 4, 0);
+        break;
     default: { // bob cut
         ellipsoid(h.at(c, 0, .025f, -.01f), h, .115f, .12f, .122f, s.hair, 10, 4, 0);
         for (int side : {-1, 1})
             box(h.at(c, side * .1f, -.05f, -.01f), h, .025f, .08f, .09f, s.hair);
         box(h.at(c, 0, -.04f, -.09f), h, .1f, .09f, .03f, s.hair);
     }
+    }
+    switch (s.headwear) {
+    case 1: // beanie
+        ellipsoid(h.at(c, 0, .045f, -.01f), h, .118f, .125f, .126f, s.headColor, 10, 4, 0);
+        cylinder(h.at(c, 0, .03f, -.01f), h.at(c, 0, .07f, -.01f), .124f, .124f, s.headColor * .75f, 10);
+        break;
+    case 2: // cap with a brim to the front
+        ellipsoid(h.at(c, 0, .05f, -.01f), h, .118f, .1f, .124f, s.headColor, 10, 4, 0);
+        box(h.at(c, 0, .055f, .14f), h, .1f, .008f, .06f, s.headColor * .8f);
+        break;
+    case 3: // cowboy hat: a wide brim and a tall crown
+        cylinder(h.at(c, 0, .06f, -.01f), h.at(c, 0, .075f, -.01f), .23f, .23f, s.headColor * .85f, 12);
+        cylinder(h.at(c, 0, .07f, -.01f), h.at(c, 0, .19f, -.01f), .12f, .1f, s.headColor, 10);
+        break;
+    case 4: // bandana tied round the forehead
+        cylinder(h.at(c, 0, .045f, -.01f), h.at(c, 0, .085f, -.01f), .118f, .116f, s.headColor, 10);
+        break;
+    default: break;
     }
 }
 void arm(V3 shoulder, V3 hand, V3 pole, const Style &s) {
@@ -406,21 +468,71 @@ Axe strap(const Rig &k, float neckUp) {
     g.bodyC = k.pelvis + k.body.f * .16f - k.body.r * .08f + k.body.u * .04f;
     return g;
 }
-void axe(const Axe &g, float neckLen, V3 finish, bool bass) {
-    Frame fr;
-    fr.r = g.along, fr.u = g.across, fr.f = g.face;
-    // An original offset outline: a big lower bout, a smaller upper horn.
-    auto outline = [bass](float a) {
+// Body outlines, as a radius for each angle (0 points up the neck).
+float bodyOutline(int shape, float a, bool bass) {
+    const float base = bass ? .2f : .18f;
+    auto bump = [](float x, float at, float power) { return std::pow(std::max(0.0f, std::cos(x - at)), power); };
+    switch (shape) {
+    case 1: // single-cut: a round body with one horn and one cutaway
+        return base * (1 + .1f * std::cos(2 * a) + .25f * bump(a, -.8f, 8) - .35f * bump(a, .85f, 10) + .1f * bump(a, 3.4f, 2));
+    case 2: // double-cut: two matching horns
+        return base * (1 + .08f * std::cos(2 * a) + .38f * bump(a, .9f, 12) + .38f * bump(a, -.9f, 12) - .3f * bump(a, 0, 14));
+    case 3: // arrow: two long prongs pointing back
+        return base * (.42f + 1.25f * bump(a, Pi - .5f, 16) + 1.25f * bump(a, Pi + .5f, 16) + .2f * bump(a, 0, 6));
+    case 4: // star: five points
+        return base * (.62f + .62f * std::pow(std::abs(std::cos(2.5f * a)), 10.0f));
+    default: { // the original offset: a big lower bout, a smaller upper horn
         const float horn = std::max(0.0f, std::cos(a - 1.25f));
         const float lower = std::max(0.0f, std::cos(a - 3.6f));
-        return (bass ? .2f : .18f) * (1 + .3f * std::pow(horn, 6.0f) + .2f * lower - .12f * std::cos(2 * a));
-    };
-    slab(fr.at(g.bodyC, -.04f, 0, 0), fr, outline, 28, .05f, finish, finish * .55f);
-    slab(fr.at(g.bodyC, -.05f, -.02f, .028f), fr, [](float a) { return .1f * (1 - .2f * std::cos(2 * a)); }, 16,
-         .006f, {.92f, .92f, .9f}, {.7f, .7f, .68f});
-    box(fr.at(g.bodyC, .02f, 0, .03f), fr, .015f, .045f, .008f, {.08f, .08f, .08f}); // pickups
-    box(fr.at(g.bodyC, -.08f, 0, .03f), fr, .015f, .045f, .008f, {.08f, .08f, .08f});
-    box(fr.at(g.bodyC, -.15f, 0, .03f), fr, .012f, .05f, .01f, {.75f, .75f, .78f}); // bridge
+        return base * (1 + .3f * std::pow(horn, 6.0f) + .2f * lower - .12f * std::cos(2 * a));
+    }
+    }
+}
+void axe(const Axe &g, float neckLen, V3 finish, bool bass, int shape = 0, int pattern = 0, V3 second = {.94f, .9f, .82f}) {
+    Frame fr;
+    fr.r = g.along, fr.u = g.across, fr.f = g.face;
+    auto outline = [shape, bass](float a) { return bodyOutline(shape, a, bass); };
+    slab(fr.at(g.bodyC, -.04f, 0, 0), fr, outline, shape >= 3 ? 40 : 28, .05f, finish, finish * .55f);
+    // The finish: a second layer on the face of the body.
+    const V3 face = fr.at(g.bodyC, -.04f, 0, .026f);
+    switch (pattern) {
+    case 1: // two-tone: the lower half in the second colour
+        slab(face, fr, [&](float a) { return std::sin(a) < 0 ? outline(a) * .97f : 0.0f; }, 32, .004f, second, second * .7f);
+        break;
+    case 2: // sunburst: a light centre fading out to the edge
+        slab(face, fr, [&](float a) { return outline(a) * .78f; }, 28, .004f, finish * 1.6f + V3{.12f, .06f, 0}, finish);
+        slab(fr.at(face, 0, 0, .003f), fr, [&](float a) { return outline(a) * .5f; }, 24, .003f, V3{1, .78f, .35f},
+             V3{.8f, .5f, .2f});
+        break;
+    case 3: // racing stripes down the middle
+        for (float off : {-.035f, .035f})
+            box(fr.at(face, -.02f, off, .002f), fr, outline(Pi) * .9f, .012f, .003f, second);
+        box(fr.at(face, -.02f, 0, .002f), fr, outline(Pi) * .9f, .014f, .003f, {.78f, .16f, .14f});
+        break;
+    case 4: // checkerboard on the lower bout
+        for (int i = -2; i <= 2; ++i)
+            for (int j = -2; j <= 2; ++j)
+                if ((i + j) % 2 == 0)
+                    box(fr.at(face, -.06f + i * .04f, j * .04f, .002f), fr, .019f, .019f, .003f, second);
+        break;
+    case 5: // flames licking up from the back
+        slab(face, fr, [&](float a) {
+            const float d = std::cos(a - Pi);
+            return d > .2f ? outline(a) * (.55f + .4f * std::pow(std::abs(std::cos(3 * a)), 2.0f)) * d : 0.0f;
+        }, 40, .004f, {1, .45f, .1f}, {.8f, .2f, .05f});
+        slab(fr.at(face, 0, 0, .003f), fr, [&](float a) {
+            const float d = std::cos(a - Pi);
+            return d > .4f ? outline(a) * .5f * d : 0.0f;
+        }, 32, .003f, {1, .82f, .25f}, {.9f, .6f, .15f});
+        break;
+    default: break;
+    }
+    if (shape < 3) // a pickguard on the rounder bodies
+        slab(fr.at(g.bodyC, -.05f, -.02f, .028f + (pattern ? .006f : 0)), fr,
+             [](float a) { return .1f * (1 - .2f * std::cos(2 * a)); }, 16, .006f, {.92f, .92f, .9f}, {.7f, .7f, .68f});
+    box(fr.at(g.bodyC, .02f, 0, .035f), fr, .015f, .045f, .008f, {.08f, .08f, .08f}); // pickups
+    box(fr.at(g.bodyC, -.08f, 0, .035f), fr, .015f, .045f, .008f, {.08f, .08f, .08f});
+    box(fr.at(g.bodyC, -.15f, 0, .035f), fr, .012f, .05f, .01f, {.75f, .75f, .78f}); // bridge
     const float half = neckLen / 2;
     box(fr.at(g.bodyC, .12f + half, 0, .01f), fr, half, .028f, .016f, {.36f, .22f, .12f});
     box(fr.at(g.bodyC, .12f + half, 0, .028f), fr, half, .026f, .003f, {.1f, .07f, .06f}); // fretboard
@@ -500,11 +612,28 @@ void guitarist(const Show &in) {
                 s.failed ? .12f : .04f + .07f * s.energy * (1 - s.ph) + (s.power ? .06f : 0), nod, s.power ? .26f : .2f);
     Style caio = caioS;
     caio.jacket = jacketColour;
+    int shape = 0, pattern = 0;
+    V3 second{.94f, .9f, .82f};
+    if (customOn) {
+        const auto &a = playerLook;
+        caio.skin = hexColor(avatar::skinTones[a.skin]);
+        caio.hair = hexColor(avatar::hairTones[a.hairColor]);
+        caio.hairStyle = a.hair;
+        caio.top = hexColor(a.top), caio.pants = hexColor(a.pants), caio.shoes = hexColor(a.shoes);
+        caio.sleeves = a.jacketStyle == 1, caio.jacketOn = a.jacketStyle != 2;
+        caio.glasses = a.glasses, caio.headwear = a.headwear, caio.headColor = hexColor(a.headColor);
+        caio.woman = a.body == 1;
+        shape = a.shape, pattern = a.finish, second = hexColor(a.finish2);
+        if (caio.woman) {
+            const V3 mid = (k.shoulderL + k.shoulderR) * .5f;
+            k.shoulderL = mid + (k.shoulderL - mid) * .86f, k.shoulderR = mid + (k.shoulderR - mid) * .86f;
+        }
+    }
     legs(k, caio);
     trunk(k, caio);
     head(k, caio, s.failed ? 0 : (1 - s.ph) * s.energy * .8f - s.miss);
     const Axe g = strap(k, s.failed ? -.1f : (s.power ? 1.05f : .5f + .06f * std::sin(float(s.beat) * Pi * .5f)));
-    axe(g, .48f, guitarFinish, false);
+    axe(g, .48f, guitarFinish, false, shape, pattern, second);
     int lane = -1;
     for (int i = 0; i < 5; ++i)
         if (s.held & (1 << i)) {
@@ -1125,6 +1254,14 @@ void placeCamera(const Show &s) {
     const float shake = ease(s.time - mem.powerStart, .5) * .06f;
     from = from + V3{std::sin(float(s.time) * 61) * shake, std::sin(float(s.time) * 47) * shake, 0};
     cam.look(from, to);
+    cam.cx = 640, cam.cy = 300;
+    if (closeupOn) {
+        // The guitarist up close on the right of the screen, for the character
+        // creator and the shop: a slow sway so the whole figure reads.
+        const float sway = std::sin(float(s.time) * .4f) * .35f;
+        cam.look({2.0f + sway, 1.35f, 2.6f}, {2.3f, 1.0f, -.1f});
+        cam.cx = 900, cam.cy = 330;
+    }
 }
 } // namespace
 
@@ -1180,6 +1317,7 @@ void draw(const Cues &input) {
 
     vl = &venueLooks[c.venue >= 0 && c.venue < 12 ? c.venue : 12];
     guitarFinish = hexColor(c.guitarColor), jacketColour = hexColor(c.jacketColor), pyroOn = c.pyro;
+    customOn = c.custom, playerLook = c.avatar, closeupOn = c.closeup;
     rivalOn = c.rival >= 0 && c.rival <= 6 ? c.rival : -1;
     rivalColour = hexColor(c.rivalColor);
     rivalHurt = ease(c.time - c.rivalHurtAt, .6), rivalStrike = ease(c.time - c.rivalStrikeAt, .8);
