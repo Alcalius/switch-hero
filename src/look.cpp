@@ -1426,6 +1426,44 @@ void wall(double time, SDL_Color light) {
         glow(px, py, s, s, {255, 230, 200, Uint8(25 + hash01(i * 17) * 35)});
     }
 }
+void concertHall(double time, double beat) {
+    flushBatch();
+    SDL_SetRenderDrawColor(renderer, 18, 12, 28, 255);
+    SDL_RenderClear(renderer);
+    const float t = float(time), b = float(beat);
+    const float kick = std::pow(1 - float(std::fmod(beat, 1.0)), 3.0f);
+    quad({0, 0}, {float(W), 0}, {float(W), float(H)}, {0, float(H)}, {22, 12, 38, 255}, {22, 12, 38, 255}, {84, 26, 62, 255},
+         {84, 26, 62, 255});
+    // LED wall: a field of dots that ripple with the beat.
+    const int cols = 40, rows = 9;
+    for (int y = 0; y < rows; ++y)
+        for (int x = 0; x < cols; ++x) {
+            const float wave = .5f + .5f * std::sin(x * .45f - b * 1.6f + y * .7f);
+            const float v = .18f + .55f * wave * (.6f + .4f * kick);
+            const SDL_Color c = mix({255, 70, 160, 255}, {255, 190, 90, 255}, float(y) / rows);
+            rect(40 + x * 30.5f, 70 + y * 26, 18, 14, alpha(c, v * .55f));
+        }
+    // Beams from the rig, sweeping slowly.
+    for (int i = 0; i < 5; ++i) {
+        const float base = 160 + i * 240.f, sway = std::sin(t * .5f + i * 1.3f) * 220;
+        const SDL_Color c = i % 2 ? SDL_Color{120, 200, 255, 255} : SDL_Color{255, 120, 200, 255};
+        quad({base - 14, 0}, {base + 14, 0}, {base + sway + 120, float(H)}, {base + sway - 120, float(H)}, alpha(c, .22f),
+             alpha(c, .22f), alpha(c, 0), alpha(c, 0));
+    }
+    glow(640, 760, 1500, 520, {255, 150, 90, Uint8(60 + 40 * kick)});
+    // The crowd: two rows of silhouettes bobbing on the beat.
+    for (int row = 0; row < 2; ++row)
+        for (int i = 0; i < 26; ++i) {
+            const float x = 20 + i * 50.f + (row ? 25 : 0) + hash01(uint32_t(i * 7 + row)) * 14;
+            const float bob = kick * (6 + 6 * hash01(uint32_t(i * 13 + row))) * (i % 3 == row ? 1.f : .4f);
+            const float y = (row ? 680 : 650) - bob;
+            const SDL_Color c = row ? SDL_Color{10, 6, 14, 255} : SDL_Color{26, 14, 30, 255};
+            disc(x, y, 17, 19, c, c, 14);
+            rect(x - 26, y + 14, 52, 80, c);
+            if (hash01(uint32_t(i * 31 + row)) > .7f) // a raised hand
+                thickLine(x + 18, y + 18, x + 30, y - 40 - bob, 9, c);
+        }
+}
 // The grade, over the finished frame. This used to be blitted as part of the
 // wall, which put it *behind* the highway, the gems and the HUD: every layer
 // then carried its own separate lighting and the image read as pasted-together

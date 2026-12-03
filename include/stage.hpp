@@ -5,6 +5,7 @@
 // reacts to the song and to how the player is doing.
 #include "avatar.hpp"
 #include <cstdint>
+#include <string>
 
 namespace fret::stage {
 struct Cues {
@@ -23,6 +24,7 @@ struct Cues {
     // The player's own guitarist from the career; the default guitarist without one.
     bool custom = false;
     avatar::Avatar avatar;
+    std::string bandName; // painted on the kick drum (careers)
     bool closeup = false; // the camera close on the guitarist (character creator, shop)
     // Duels: the rival takes the singer's spot (0 Dona Rubi, 1 Viktor Kade, 2 MK-77, 3 Lived).
     int rival = -1;

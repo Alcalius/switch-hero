@@ -64,7 +64,8 @@ const std::vector<Item> &shop() {
         {"jacket-denim", "Denim", Item::Jacket, 350, 0x3c5a8c},
         {"jacket-red", "Red Varsity", Item::Jacket, 750, 0x9a1e24},
         {"jacket-white", "White Studs", Item::Jacket, 1000, 0xdcdcde},
-        {"jacket-silver", "Silver Glam", Item::Jacket, 2200, 0xa8acb8},
+        {"jacket-silver", "Silver Glam", Item::Jacket, 2200, 0xa8acb8, 0, 40},
+        {"jacket-leopard", "Leopard Gold", Item::Jacket, 0, 0xc8902a, 0, 0, 1},
         {"cut-vest", "Sleeveless cut", Item::Cut, 0, 0, 0},
         {"cut-sleeves", "With sleeves", Item::Cut, 300, 0, 1},
         {"cut-none", "No jacket", Item::Cut, 0, 0, 2},
@@ -82,19 +83,22 @@ const std::vector<Item> &shop() {
         {"shape-single", "Single-Cut", Item::Shape, 800, 0, 1},
         {"shape-double", "Double-Cut", Item::Shape, 800, 0, 2},
         {"shape-arrow", "Arrow", Item::Shape, 1400, 0, 3},
-        {"shape-star", "Star", Item::Shape, 2000, 0, 4},
+        {"shape-star", "Star", Item::Shape, 2000, 0, 4, 100},
         {"finish-solid", "Solid", Item::Finish, 0, 0, 0},
         {"finish-twotone", "Two-Tone", Item::Finish, 500, 0, 1},
         {"finish-sunburst", "Sunburst", Item::Finish, 700, 0, 2},
         {"finish-stripes", "Racing Stripes", Item::Finish, 900, 0, 3},
         {"finish-checker", "Checkerboard", Item::Finish, 1100, 0, 4},
-        {"finish-flames", "Flames", Item::Finish, 1800, 0, 5},
+        {"finish-flames", "Flames", Item::Finish, 1800, 0, 5, 60},
         {"guitar-teal", "Teal", Item::Guitar, 0, 0x1f9e99},
         {"guitar-sunburst", "Sunburst", Item::Guitar, 400, 0xc8641e},
         {"guitar-black", "Matte Black", Item::Guitar, 650, 0x1a1a1e},
         {"guitar-pearl", "Pearl White", Item::Guitar, 900, 0xe8e6de},
         {"guitar-cherry", "Cherry Red", Item::Guitar, 1200, 0xa0141e},
-        {"guitar-gold", "Gold Top", Item::Guitar, 2600, 0xd9a93a},
+        {"guitar-gold", "Gold Top", Item::Guitar, 2600, 0xd9a93a, 0, 50},
+        {"guitar-ruby", "Late Shift Ruby", Item::Guitar, 0, 0xb3122e, 0, 0, 0},
+        {"guitar-inferno", "Inferno Black", Item::Guitar, 0, 0x2a0a0a, 0, 0, 3},
+        {"guitar-cosmic", "Cosmic Violet", Item::Guitar, 0, 0x6a3cff, 0, 0, 6},
         // Accessories
         {"hair-long", "Long", Item::Hair, 150, 0, 1},
         {"hair-bob", "Bob", Item::Hair, 150, 0, 3},
@@ -115,12 +119,53 @@ const std::vector<Item> &shop() {
         {"head-cap", "Red Cap", Item::Head, 450, 0xc8322b, 2},
         {"head-bandana", "Paisley Bandana", Item::Head, 350, 0x3d5a8c, 4},
         {"head-cowboy", "Cowboy Hat", Item::Head, 900, 0x6b4a2e, 3},
+        {"head-pirate", "Pirate Bandana", Item::Head, 0, 0x8a1e22, 4, 0, 4},
+        {"head-glacier", "Glacier Beanie", Item::Head, 0, 0xe6eef4, 1, 0, 5},
         {"glasses-none", "No glasses", Item::Glasses, 0, 0, 0},
         {"glasses-shades", "Dark Shades", Item::Glasses, 400, 0x23201c, 1},
         {"glasses-round", "Round Glasses", Item::Glasses, 400, 0x5a3a22, 2},
-        {"glasses-star", "Star Shades", Item::Glasses, 2400, 0xffd23f, 3},
+        {"glasses-star", "Star Shades", Item::Glasses, 2400, 0xffd23f, 3, 120},
+        {"glasses-visor", "MK-77 Visor", Item::Glasses, 0, 0xd2283c, 4, 0, 2},
         // Stage
-        {"stage-pyro", "Fire Columns", Item::Stage, 3000, 0xff8a1a},
+        {"stage-pyro", "Fire Columns", Item::Stage, 3000, 0xff8a1a, 0, 80},
+        // Highways (Options > Customize uses only the ones bought in a career)
+        {"board-0", "GRIP TAPE", Item::Board, 0, 0x3e424e, 0},
+        {"board-1", "ROSEWOOD", Item::Board, 300, 0x5c3a24, 1},
+        {"board-2", "SYNTHWAVE", Item::Board, 500, 0xff46d2, 2, 10},
+        {"board-3", "PASTEL DREAM", Item::Board, 500, 0xe2d4ee, 3, 10},
+        {"board-4", "HELLFIRE", Item::Board, 800, 0xff5a14, 4, 25},
+        {"board-5", "DIAMOND PLATE", Item::Board, 700, 0xa8acb8, 5, 20},
+        {"board-6", "CARBON FIBER", Item::Board, 700, 0x2a2a30, 6, 20},
+        {"board-7", "THUNDERSTORM", Item::Board, 1000, 0x5a6ad2, 7, 35},
+        {"board-8", "TOXIC WASTE", Item::Board, 1000, 0x7ad23c, 8, 35},
+        {"board-9", "ZEBRA", Item::Board, 1200, 0xe6e2d6, 9, 50},
+        {"board-10", "CHECKERBOARD", Item::Board, 1200, 0x23201c, 10, 50},
+        {"board-11", "NEBULA", Item::Board, 1600, 0x6a3cff, 11, 70},
+        {"board-12", "FROSTBITE", Item::Board, 1600, 0x9adcff, 12, 90},
+        {"notes-0", "CLASSIC", Item::Notes, 0, 0, 0, 0},
+        {"notes-1", "PASTEL", Item::Notes, 150, 0, 1, 0},
+        {"notes-2", "NEON", Item::Notes, 250, 0, 2, 5},
+        {"notes-3", "COLORBLIND", Item::Notes, 0, 0, 3, 0},
+        {"notes-4", "BLOOD", Item::Notes, 300, 0, 4, 10},
+        {"notes-5", "BONE", Item::Notes, 300, 0, 5, 10},
+        {"notes-6", "OBSIDIAN", Item::Notes, 400, 0, 6, 15},
+        {"notes-7", "GOLD RECORD", Item::Notes, 800, 0, 7, 40},
+        {"notes-8", "PLATINUM", Item::Notes, 900, 0, 8, 50},
+        {"notes-9", "RADIOACTIVE", Item::Notes, 500, 0, 9, 20},
+        {"notes-10", "GHOST", Item::Notes, 500, 0, 10, 20},
+        {"notes-11", "BUMBLEBEE", Item::Notes, 400, 0, 11, 15},
+        {"notes-12", "CANDY CANE", Item::Notes, 400, 0, 12, 15},
+        {"notes-13", "VAPORWAVE", Item::Notes, 600, 0, 13, 25},
+        {"notes-14", "ROYALTY", Item::Notes, 700, 0, 14, 30},
+        {"notes-15", "CYBERPUNK", Item::Notes, 700, 0, 15, 30},
+        {"notes-16", "INFERNO", Item::Notes, 900, 0, 16, 60},
+        {"notes-17", "GLACIER", Item::Notes, 900, 0, 17, 60},
+        {"notes-18", "SUNSET", Item::Notes, 500, 0, 18, 20},
+        {"notes-19", "DEEP SEA", Item::Notes, 500, 0, 19, 20},
+        {"notes-20", "RASTA", Item::Notes, 600, 0, 20, 25},
+        {"notes-21", "ARCADE", Item::Notes, 600, 0, 21, 25},
+        {"notes-22", "CAMO", Item::Notes, 500, 0, 22, 20},
+        {"notes-23", "SAKURA", Item::Notes, 700, 0, 23, 30},
     };
     return items;
 }
@@ -129,7 +174,7 @@ const std::vector<ShopSection> &shopSections() {
         {"CLOTHES", {{"TOP", {Item::Top}}, {"JACKET", {Item::Jacket, Item::Cut}}, {"PANTS", {Item::Pants}}, {"SHOES", {Item::Shoes}}}},
         {"GUITARS", {{"SHAPE", {Item::Shape}}, {"FINISH", {Item::Finish}}, {"COLOR", {Item::Guitar}}}},
         {"ACCESSORIES", {{"HAIR", {Item::Hair}}, {"DYE", {Item::Dye}}, {"HEAD", {Item::Head}}, {"GLASSES", {Item::Glasses}}}},
-        {"STAGE", {{"STAGE", {Item::Stage}}}},
+        {"STAGE", {{"STAGE", {Item::Stage}}, {"HIGHWAY", {Item::Board}}, {"NOTES", {Item::Notes}}}},
     };
     return sections;
 }
@@ -149,6 +194,8 @@ bool wearing(const Career &c, const Item &i) {
     case Item::Head: return a.headwear == i.value && (i.value == 0 || a.headColor == i.color);
     case Item::Glasses: return a.glasses == i.value;
     case Item::Cut: return a.jacketStyle == i.value;
+    case Item::Board:
+    case Item::Notes: return false;
     }
     return false;
 }
@@ -167,7 +214,43 @@ void wear(Career &c, avatar::Avatar &a, const Item &i) {
     case Item::Head: a.headwear = i.value, a.headColor = i.color; break;
     case Item::Glasses: a.glasses = i.value; break;
     case Item::Cut: a.jacketStyle = i.value; break;
+    case Item::Board:
+    case Item::Notes: break;
     }
+}
+const std::vector<Achievement> &achievementList() {
+    static const std::vector<Achievement> list = {
+        {"first-gig", "First Gig", "finish a song in the career", 100},
+        {"streak-100", "On a Roll", "a streak of 100 notes", 250},
+        {"full-combo", "Not One Miss", "a full combo", 400},
+        {"five-stars", "Five Star Show", "five stars on a song", 300},
+        {"encore", "One More!", "play an encore", 300},
+        {"rival", "Rival Down", "beat a rival in a duel", 500},
+        {"streak-300", "Unstoppable", "a streak of 300 notes", 600},
+        {"half-way", "Halfway There", "open the fifth venue", 600},
+        {"stars-100", "Star Collector", "100 career stars", 800},
+        {"stadium", "Stadium Rock", "play Legends Stadium", 1000},
+        {"three-rivals", "Giant Killer", "beat three rivals", 1200},
+        {"legend", "Living Legend", "clear every venue", 2000},
+    };
+    return list;
+}
+const char *storyNote(int venue) {
+    static const char *const notes[] = {
+        "Bento lent us his garage. Twelve people, three amps, one extension cord. Every band starts somewhere.",
+        "The Loud Tavern called. They pay in fries and a tip jar. Play loud enough and they might pay in cash.",
+        "The campus wants a band for the block party. Half the faculty is coming. Don't scare the dean.",
+        "Neon Club has a velvet rope and a promoter at the bar. Dona Rubi plays here on Fridays. She's watching.",
+        "The Underground: no stage, no lights, no mercy. If this crowd likes you, the whole city hears about it.",
+        "Sunset Festival. Fifteen thousand people at golden hour. Viktor Kade is on the bill. So are we.",
+        "Metropolis Arena. Your name in lights, your face on the big screens. Don't look at the screens.",
+        "Legends Stadium sold out in four minutes. MK-77 has calculated your odds. Prove the machine wrong.",
+        "There's a door under the stadium that was never on the map. It's warm in there. Something is laughing.",
+        "A stage bolted to a cargo barge. Capitã Maré runs the harbour. The bay is listening from its boats.",
+        "The Glacier Festival, at the top of the world. Grizzlo headlines. Bring a jacket. And earplugs.",
+        "The Orbital Arena. Zorg Nebula plays three guitars at once. Gravity is optional, rhythm is not.",
+    };
+    return venue >= 0 && venue < int(sizeof notes / sizeof *notes) ? notes[venue] : "";
 }
 const Item *findItem(const std::string &id) {
     for (const auto &i : shop())
@@ -348,6 +431,10 @@ void Career::load(const fs::path &path) {
                 guitar = parts[1];
             else if (k == "jacket" && parts.size() > 1 && findItem(parts[1]))
                 jacket = parts[1];
+            else if (k == "story" && parts.size() > 1)
+                storySeen = std::atoi(parts[1].c_str());
+            else if (k == "award" && parts.size() > 1)
+                achievements.insert(parts[1]);
             else if (k == "record" && parts.size() > 1)
                 ownRecord = parts[1] == "1";
             else if (k == "stats" && parts.size() > 3)
@@ -406,7 +493,9 @@ void Career::save(const fs::path &path) const {
             out << "bandstars\t" << field(folder) << '\t' << stars << '\n';
         out << "band\t" << field(band) << "\ndifficulty\t" << difficulty << "\ncash\t" << cash << "\nguitar\t" << guitar
             << "\njacket\t" << jacket << "\npyro\t" << (pyro ? 1 : 0) << "\navatar\t" << avatar::serialize(avatar) << "\nrecord\t" << (ownRecord ? 1 : 0)
-            << "\nstats\t" << bestStreak << '\t' << fullCombos << '\t' << int(secondsPlayed) << '\n';
+            << "\nstats\t" << bestStreak << '\t' << fullCombos << '\t' << int(secondsPlayed) << "\nstory\t" << storySeen << '\n';
+        for (const auto &a : achievements)
+            out << "award\t" << a << '\n';
         for (const auto &id : owned)
             out << "owned\t" << id << '\n';
         for (int r : beaten)
@@ -526,6 +615,15 @@ int bandAverage(const std::vector<int> &stars) {
 }
 bool Career::owns(const std::string &id) const {
     const Item *i = findItem(id);
-    return i && (i->price == 0 || owned.count(id) || (i->kind >= Item::Top && wearing(*this, *i)));
+    if (!i)
+        return false;
+    if (i->rival >= 0)
+        return beaten.count(i->rival) > 0;
+    return i->price == 0 || owned.count(id) || (i->kind >= Item::Top && i->kind <= Item::Cut && wearing(*this, *i));
+}
+bool Career::unlocked(const Scores &scores, const Item &item) const {
+    if (item.rival >= 0)
+        return beaten.count(item.rival) > 0;
+    return totalStars(scores) >= item.stars;
 }
 } // namespace fret::career

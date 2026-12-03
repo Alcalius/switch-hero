@@ -100,6 +100,9 @@ float hash01(uint32_t v);
 
 // Set pieces.
 void wall(double time, SDL_Color light); // grungy wall, CRT light, dust
+// A concert hall behind split-screen boards: LED wall, sweeping beams, a crowd.
+// Cheap: flat shapes and glows, drawn once behind every pane.
+void concertHall(double time, double beat);
 // Vignette, scanlines and film grain over the finished frame. Call last, once,
 // after every other draw: the grade has to fall across the whole image for it to
 // look like one photograph instead of stacked layers.
