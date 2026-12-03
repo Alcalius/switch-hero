@@ -373,26 +373,32 @@ void trunk(const Rig &k, const Style &s) {
 void head(const Rig &k, const Style &s, float swing) {
     const Frame &h = k.head;
     const V3 c = k.headC;
+    // A beanie, cap or hat replaces the top of the hair (and any spikes, crest
+    // or bun): two shells at almost the same size would fight in the depth
+    // sort and flicker. Hair that hangs below the hat is still drawn.
+    const bool hat = s.headwear >= 1 && s.headwear <= 3;
     ellipsoid(c, h, s.woman ? .095f : .1f, s.woman ? .12f : .125f, s.woman ? .105f : .11f, s.skin);
     switch (s.glasses) {
-    case 1: box(h.at(c, 0, .01f, .1f), h, .085f, .02f, .02f, {.05f, .05f, .07f}); break; // dark glasses
+    case 1: box(h.at(c, 0, .01f, .108f), h, .085f, .02f, .016f, {.05f, .05f, .07f}); break; // dark glasses
     case 2: // round glasses: two small lenses and a bridge
         for (int side : {-1, 1})
-            ellipsoid(h.at(c, side * .042f, .012f, .105f), h, .03f, .026f, .012f, {.32f, .22f, .12f}, 8, 4);
+            ellipsoid(h.at(c, side * .042f, .012f, .112f), h, .03f, .026f, .01f, {.32f, .22f, .12f}, 8, 4);
         box(h.at(c, 0, .016f, .108f), h, .014f, .004f, .006f, {.32f, .22f, .12f});
         break;
     case 3: // star shades: big and loud
         for (int side : {-1, 1})
-            box(h.at(c, side * .048f, .014f, .104f), h, .042f, .03f, .014f, {1, .82f, .25f});
+            box(h.at(c, side * .048f, .014f, .11f), h, .042f, .03f, .012f, {1, .82f, .25f});
         break;
     case 4: // MK-77's visor: one red bar across the eyes
-        box(h.at(c, 0, .014f, .104f), h, .1f, .018f, .016f, {.95f, .12f, .18f});
+        box(h.at(c, 0, .014f, .11f), h, .1f, .018f, .013f, {.95f, .12f, .18f});
         break;
     default: break;
     }
     box(h.at(c, 0, -.04f, .11f), h, .015f, .025f, .02f, s.skin);          // nose
     switch (s.hairStyle) {
     case 0: { // platinum crop with a few spikes
+        if (hat)
+            break;
         ellipsoid(h.at(c, 0, .03f, -.008f), h, .112f, .112f, .126f, s.hair, 10, 4, 0);
         for (int i = 0; i < 5; ++i) {
             const float a = (i - 2) * .35f;
@@ -402,7 +408,8 @@ void head(const Rig &k, const Style &s, float swing) {
         break;
     }
     case 1: { // long hair: a cap and a curtain that flies with the headbang
-        ellipsoid(h.at(c, 0, .028f, -.008f), h, .114f, .116f, .126f, s.hair, 10, 4, 0);
+        if (!hat)
+            ellipsoid(h.at(c, 0, .028f, -.008f), h, .114f, .116f, .126f, s.hair, 10, 4, 0);
         const V3 back = h.at(c, 0, -.02f, -.07f);
         for (int side : {-1, 1}) {
             const V3 top = h.at(c, side * .095f, .02f, -.01f);
@@ -419,30 +426,35 @@ void head(const Rig &k, const Style &s, float swing) {
         break;
     }
     case 4: { // mohawk: a tall crest over a shaved head
-        for (int i = 0; i < 5; ++i) {
+        for (int i = 0; i < 5 && !hat; ++i) {
             const float z = .07f - i * .04f;
             box(h.at(c, 0, .12f + .01f * std::sin(float(i)) - std::abs(z) * .3f, z), h, .018f, .05f + swing * .01f, .02f, s.hair);
         }
         break;
     }
     case 5: { // ponytail
-        ellipsoid(h.at(c, 0, .028f, -.008f), h, .114f, .116f, .126f, s.hair, 10, 4, 0);
+        if (!hat)
+            ellipsoid(h.at(c, 0, .028f, -.008f), h, .114f, .116f, .126f, s.hair, 10, 4, 0);
         const V3 tie = h.at(c, 0, .02f, -.12f);
         cylinder(tie, tie + V3{swing * .12f, -.26f, -.06f}, .045f, .02f, s.hair, 6);
         break;
     }
     case 6: { // bun on top
+        if (hat)
+            break;
         ellipsoid(h.at(c, 0, .028f, -.008f), h, .114f, .116f, .126f, s.hair, 10, 4, 0);
         ellipsoid(h.at(c, 0, .13f, -.05f), h, .055f, .05f, .055f, s.hair, 8, 5);
         break;
     }
     case 7: // buzz cut: a thin shell, a little bigger than the head all round
-        ellipsoid(h.at(c, 0, .03f, -.004f), h, .108f, .108f, .12f, s.hair, 10, 4, 0);
+        if (!hat)
+            ellipsoid(h.at(c, 0, .03f, -.004f), h, .108f, .108f, .12f, s.hair, 10, 4, 0);
         break;
     case 8: // bald
         break;
     default: { // bob cut
-        ellipsoid(h.at(c, 0, .028f, -.008f), h, .117f, .118f, .127f, s.hair, 10, 4, 0);
+        if (!hat)
+            ellipsoid(h.at(c, 0, .028f, -.008f), h, .117f, .118f, .127f, s.hair, 10, 4, 0);
         for (int side : {-1, 1})
             box(h.at(c, side * .1f, -.05f, -.01f), h, .025f, .08f, .09f, s.hair);
         box(h.at(c, 0, -.04f, -.09f), h, .1f, .09f, .03f, s.hair);
@@ -458,11 +470,16 @@ void head(const Rig &k, const Style &s, float swing) {
         box(h.at(c, 0, .055f, .14f), h, .1f, .008f, .06f, s.headColor * .8f);
         break;
     case 3: // cowboy hat: a wide brim and a tall crown
-        cylinder(h.at(c, 0, .06f, -.01f), h.at(c, 0, .075f, -.01f), .23f, .23f, s.headColor * .85f, 12);
-        cylinder(h.at(c, 0, .07f, -.01f), h.at(c, 0, .19f, -.01f), .12f, .1f, s.headColor, 10);
+        // The brim is a ring of flat pieces around the crown, never through the head.
+        for (int i = 0; i < 14; ++i) {
+            const float ang = 2 * Pi * i / 14;
+            const V3 at = h.at(c, std::sin(ang) * .178f, .068f, -.01f + std::cos(ang) * .178f);
+            box(at, frameFrom(h.u, h.dir(std::sin(ang), 0, std::cos(ang))), .046f, .006f, .056f, s.headColor * .85f);
+        }
+        cylinder(h.at(c, 0, .062f, -.01f), h.at(c, 0, .19f, -.01f), .125f, .1f, s.headColor, 10);
         break;
     case 4: // bandana tied round the forehead
-        cylinder(h.at(c, 0, .045f, -.01f), h.at(c, 0, .085f, -.01f), .118f, .116f, s.headColor, 10);
+        cylinder(h.at(c, 0, .045f, -.008f), h.at(c, 0, .085f, -.008f), .132f, .13f, s.headColor, 10);
         break;
     default: break;
     }

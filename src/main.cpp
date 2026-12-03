@@ -4957,7 +4957,7 @@ int main(int argc, char **argv) {
                     text(1190, 560, "Rafael Bonaldi", sign);
                     auto design = marker(21, yellow, -4);
                     design.align = Align::Right;
-                    text(1186, 604, "design: Alcalius", design);
+                    text(1186, 604, "Mixtape Edition by Alcalius", design);
                 }
                 auto version = body(15, ink::faint);
                 version.align = Align::Right;
