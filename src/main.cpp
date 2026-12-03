@@ -537,6 +537,9 @@ class Controller {
             return snap.guitarOn;
         return player < maxPlayers && snap.standardOn[player];
 #else
+        // Screenshots of the lobby: SWITCH_HERO_PADS=n pretends n pads are in.
+        if (const char *fake = std::getenv("SWITCH_HERO_PADS"))
+            return player < size_t(std::atoi(fake));
         return player < maxPlayers && pad[player] && SDL_GameControllerGetAttached(pad[player]);
 #endif
     }
@@ -1878,6 +1881,10 @@ int main(int argc, char **argv) {
             int highway = -1, palette = -1, field = 1;
             // Lefty mirrors only this player's board; -1 until first set.
             int lefty = -1;
+            // The part and difficulty this player asked for, kept across songs:
+            // a song without a bass gives them guitar, the next one bass again.
+            std::string wantPart = "Guitar";
+            int wantDiff = 2;
         };
         constexpr int seatFields = 5;
         std::array<Seat, Controller::maxPlayers> seats;
@@ -1886,6 +1893,13 @@ int main(int argc, char **argv) {
         // Set when the song list was entered from the Multiplayer menu entry, so
         // picking a song goes to the lobby instead of straight into play.
         bool multiplayer = false;
+        // Quickplay multiplayer and player-vs-player battles fill the seats
+        // first and pick the song after; once the lobby is done, picking a song
+        // starts it with everyone's choices.
+        bool lobbyFirst = false, seatsReady = false;
+        // The lobby's first frame only takes note of what is held, so the button
+        // that opened it is not read again as a join or a leave.
+        bool lobbySettle = false;
         // Which seat each MultiSession player came from, so a player's board and
         // their pad stay together when seat 2 joins and seat 1 does not.
         std::vector<size_t> lobbySeats;
@@ -2463,17 +2477,44 @@ int main(int argc, char **argv) {
                 screen = Screen::Library;
             }
         };
-        auto openLobby = [&]() {
-            if (!song)
-                return;
-            lobbyParts = songParts(*song);
+        // The rows a seat's part cycles through: the song's own parts, or
+        // every part there is while the song is still to be picked.
+        auto seatParts = [&]() {
+            lobbyParts = song && !lobbyFirst ? songParts(*song) : std::vector<std::string>(partNames.begin(), partNames.end());
             for (auto &s : seats) {
-                // A fresh seat for this song, keeping the player's highway and colours.
+                int row = -1;
+                for (size_t i = 0; i < lobbyParts.size(); ++i)
+                    if (lobbyParts[i] == s.wantPart)
+                        row = int(i);
+                if (row < 0) // a part this song lacks: guitar, else its first part
+                    for (size_t i = 0; i < lobbyParts.size(); ++i)
+                        if (row < 0 && lobbyParts[i] == "Guitar")
+                            row = int(i);
+                s.partRow = std::max(row, 0);
+                s.diffRow = song && !lobbyFirst && !lobbyParts.empty()
+                                ? nearestDifficulty(*song, lobbyParts[size_t(s.partRow)], s.wantDiff)
+                                : s.wantDiff;
+            }
+        };
+        // Everyone's asked-for part and difficulty, fitted to the song just picked.
+        auto fitSeats = [&]() {
+            const bool was = lobbyFirst;
+            lobbyFirst = false;
+            seatParts();
+            lobbyFirst = was;
+        };
+        auto openLobby = [&]() {
+            if (!song && !lobbyFirst)
+                return;
+            for (auto &s : seats) {
+                // A fresh seat, keeping the player's highway, colours and hand.
                 const int highway = s.highway < 0 ? settings.highway : s.highway;
                 const int palette = s.palette < 0 ? settings.palette : s.palette;
                 const int lefty = s.lefty;
                 s = Seat{};
                 s.highway = highway, s.palette = palette, s.lefty = lefty;
+                s.wantPart = partNames[size_t(std::clamp(settings.part, 0, int(partNames.size()) - 1))];
+                s.wantDiff = careerRun ? career.difficulty : settings.difficulty;
             }
             // Player one starts with their solo lefty setting; everyone else
             // starts right-handed. Each seat keeps its pick between songs.
@@ -2482,13 +2523,8 @@ int main(int argc, char **argv) {
                     seats[i].lefty = i == 0 && settings.lefty ? 1 : 0;
             // Player one is already here: they are the one who picked the song.
             seats[0].joined = true;
-            for (auto &s : seats) {
-                for (size_t i = 0; i < lobbyParts.size(); ++i)
-                    if (partIndex(lobbyParts[i]) == settings.part)
-                        s.partRow = int(i);
-                s.diffRow = nearestDifficulty(*song, lobbyParts.empty() ? std::string() : lobbyParts[size_t(s.partRow)],
-                                              careerRun ? career.difficulty : settings.difficulty);
-            }
+            seatParts();
+            seatsReady = false, lobbySettle = true;
             lobbyRow = 0;
             message.clear();
             screen = Screen::Lobby;
@@ -2526,7 +2562,9 @@ int main(int argc, char **argv) {
             audio.playSfx(Sfx::StarPower);
         };
         // Where a multiplayer run goes back to.
-        auto multiHome = [&]() { return careerRun ? Screen::Career : battleRun ? Screen::Battle : Screen::Library; };
+        auto multiHome = [&]() {
+            return careerRun ? Screen::Career : battleRun && !lobbyFirst ? Screen::Battle : Screen::Library;
+        };
         // The end of a band or battle run: stars, the winner, and what the career makes of it.
         auto finishMulti = [&](bool failed) {
             std::vector<int> stars;
@@ -3053,6 +3091,7 @@ int main(int argc, char **argv) {
                 }
                 if (fire) {
                     careerRun = false, duelRun = false, battleRun = false, multiMode = MultiMode::Versus;
+                    lobbyFirst = false;
                     const int playable = int(std::count_if(entries.begin(), entries.end(),
                                                            [](const auto &e) { return e.error.empty(); }));
                     if (mainRow <= 1 && playable < career::minimumSongs) {
@@ -3090,7 +3129,9 @@ int main(int argc, char **argv) {
                             message.clear();
                             practiceMode = false;
                             multiplayer = true;
-                            screen = Screen::Library;
+                            // Players first, the song after.
+                            lobbyFirst = true;
+                            openLobby();
                         }
                     } else if (mainRow == 5) {
                         audio.playSfx(Sfx::Select, .7f);
@@ -3304,7 +3345,7 @@ int main(int argc, char **argv) {
                             audio.playSfx(Sfx::Select);
                             if (bandCareer) {
                                 // The band picks its parts in the lobby, then plays together.
-                                duelRun = false, multiplayer = true;
+                                duelRun = false, multiplayer = true, lobbyFirst = false;
                                 multiMode = isDuel ? MultiMode::BandDuel : MultiMode::Band;
                                 openLobby();
                             } else
@@ -3342,7 +3383,8 @@ int main(int argc, char **argv) {
                         audio.playSfx(Sfx::Select, .7f);
                         message.clear();
                         multiplayer = true, multiMode = MultiMode::Battle, battleRun = true, duelRun = false;
-                        screen = Screen::Library;
+                        lobbyFirst = true;
+                        openLobby();
                     } else if (!battleOpen(r)) {
                         audio.playSfx(Sfx::Back);
                         message = tr(duel::rivals()[size_t(r)].bandOnly ? "Reach the Inferno in the band career first"
@@ -3367,7 +3409,7 @@ int main(int argc, char **argv) {
                             message.clear();
                             audio.playSfx(Sfx::Select);
                             if (together) {
-                                multiplayer = true, duelRun = false, multiMode = MultiMode::BandDuel;
+                                multiplayer = true, duelRun = false, multiMode = MultiMode::BandDuel, lobbyFirst = false;
                                 openLobby();
                             } else {
                                 multiplayer = false, duelRun = true, multiMode = MultiMode::Versus;
@@ -3469,12 +3511,29 @@ int main(int argc, char **argv) {
                         screen = Screen::Select, selectStep = 1;
                 }
             } else if (screen == Screen::Lobby) {
+                // Done in the lobby: the song now, or the song list when it is still to be picked.
+                auto lobbyGo = [&]() {
+                    size_t ready = 0;
+                    for (const auto &s : seats)
+                        ready += s.joined;
+                    if (!lobbyFirst) {
+                        startMulti();
+                    } else if (ready < 2) {
+                        message = tr("Multiplayer needs at least two players");
+                        audio.playSfx(Sfx::Back);
+                    } else {
+                        seatsReady = true;
+                        message.clear();
+                        audio.playSfx(Sfx::Select);
+                        screen = Screen::Library;
+                    }
+                };
                 // Every seat is driven by its own pad, so four people configure
                 // themselves at once instead of passing one controller around.
                 for (size_t p = 0; p < seats.size(); ++p) {
                     double ignoredStamp = -1;
                     const uint64_t held = controller.read(settings.wiiGuitar, false, &ignoredStamp, p);
-                    const uint64_t hit = held & ~previousSeatButtons[p];
+                    const uint64_t hit = lobbySettle ? 0 : held & ~previousSeatButtons[p];
                     previousSeatButtons[p] = held;
                     auto seatPress = [&](int b) { return bool(hit & bit(b)); };
                     // Player one also answers to the keyboard, for desktop work.
@@ -3502,29 +3561,40 @@ int main(int argc, char **argv) {
                     }
                     if (pLeft || pRight) {
                         const int d = pRight ? 1 : -1;
+                        const bool fixedSong = song && !lobbyFirst;
+                        // Highways and colours step through the ones the careers have unlocked.
+                        auto stepOpen = [&](int value, int n, const std::set<int> &open) {
+                            for (int k = 1; k <= n; ++k) {
+                                const int v = (value + n + d * k) % n;
+                                if (open.empty() || open.count(v))
+                                    return v;
+                            }
+                            return value;
+                        };
                         if (seat.field == 0 && !lobbyParts.empty()) {
                             const int n = int(lobbyParts.size());
                             seat.partRow = (seat.partRow + n + d) % n;
-                            seat.diffRow = nearestDifficulty(*song, lobbyParts[size_t(seat.partRow)], seat.diffRow);
+                            seat.wantPart = lobbyParts[size_t(seat.partRow)];
+                            if (fixedSong)
+                                seat.diffRow = nearestDifficulty(*song, lobbyParts[size_t(seat.partRow)], seat.wantDiff);
                         } else if (seat.field == 1) {
                             const std::string part = lobbyParts.empty() ? std::string() : lobbyParts[size_t(seat.partRow)];
                             // Step to the next difficulty that this song actually
                             // charts, so a seat can never sit on an empty one.
                             for (int step = 1; step <= 4; ++step) {
                                 const int want = (seat.diffRow + 4 + d * step) % 4;
-                                if (findTrack(*song, part, want) >= 0) {
+                                if (!fixedSong || findTrack(*song, part, want) >= 0) {
                                     seat.diffRow = want;
                                     break;
                                 }
                             }
+                            seat.wantDiff = seat.diffRow;
                         } else if (seat.field == 2) {
-                            const int n = int(highwayThemes.size());
-                            seat.highway = (seat.highway + n + d) % n;
+                            seat.highway = stepOpen(seat.highway, int(highwayThemes.size()), openBoards);
                         } else if (seat.field == 4) {
                             seat.lefty = seat.lefty ? 0 : 1;
                         } else {
-                            const int n = int(look::palettes().size());
-                            seat.palette = (seat.palette + n + d) % n;
+                            seat.palette = stepOpen(seat.palette, int(look::palettes().size()), openNotes);
                         }
                         audio.playSfx(Sfx::Move);
                     }
@@ -3532,7 +3602,11 @@ int main(int argc, char **argv) {
                         if (p == 0) {
                             audio.playSfx(Sfx::Back);
                             multi.reset();
-                            screen = careerRun || battleRun ? multiHome() : Screen::Library;
+                            if (lobbyFirst) {
+                                multiplayer = false;
+                                screen = battleRun ? Screen::Battle : Screen::Main;
+                            } else
+                                screen = careerRun || battleRun ? multiHome() : Screen::Library;
                         } else {
                             seat.joined = false;
                             audio.playSfx(Sfx::Back);
@@ -3540,10 +3614,13 @@ int main(int argc, char **argv) {
                     }
                     // Plus, from any joined seat, starts the song.
                     if (seatPress(6))
-                        startMulti();
+                        lobbyGo();
+                    if (screen != Screen::Lobby)
+                        break;
                 }
-                if (screen == Screen::Lobby && (pause || key(SDL_SCANCODE_SPACE)))
-                    startMulti();
+                if (screen == Screen::Lobby && !lobbySettle && (pause || key(SDL_SCANCODE_SPACE)))
+                    lobbyGo();
+                lobbySettle = false;
             } else if (screen == Screen::Library && confirmDelete) {
                 if (up || down || left || right) {
                     deleteRow = 1 - deleteRow;
@@ -3607,11 +3684,18 @@ int main(int argc, char **argv) {
                 } else if (back) {
                     audio.playSfx(Sfx::Back);
                     message.clear();
-                    // Leaving the list drops out of multiplayer too, so coming
-                    // back in through Quickplay is single player again.
-                    multiplayer = false;
                     multi.reset();
-                    screen = Screen::Main;
+                    if (multiplayer && lobbyFirst) {
+                        // Back to the players, who keep their seats and choices.
+                        seatParts();
+                        lobbySettle = true;
+                        screen = Screen::Lobby;
+                    } else {
+                        // Leaving the list drops out of multiplayer too, so coming
+                        // back in through Quickplay is single player again.
+                        multiplayer = false;
+                        screen = Screen::Main;
+                    }
                 } else if (!entries.empty()) {
                     if (up || down) {
                         const size_t n = entries.size();
@@ -3673,7 +3757,10 @@ int main(int argc, char **argv) {
                         finishLoad(); // pressing A never waits on the rest delay
                         if (song) {
                             audio.playSfx(Sfx::Select);
-                            if (multiplayer)
+                            if (multiplayer && lobbyFirst && seatsReady) {
+                                fitSeats();
+                                startMulti();
+                            } else if (multiplayer)
                                 openLobby();
                             else
                                 openSelect(true);
@@ -5901,9 +5988,25 @@ int main(int argc, char **argv) {
                     for (int i = 0; i < 16; ++i) // fade the wash in from the list side
                         rect(700 + i * 12.f, 0, 12, H, {27, 24, 21, Uint8(240 - i * 15)});
                 }
-                text(58, 24, tr(practiceMode ? "PRACTICE" : battleRun && multiplayer ? "BATTLE" : "QUICKPLAY"), stencil(74, ink::chrome, {116, 122, 138, 255}));
-                text(72, 110, tr("pick a track off the mixtape"), marker(26, {189, 179, 160, 255}, -3));
-                text(470, 118, "\\m/", marker(34, {150, 152, 166, 255}, -14));
+                text(58, 24, tr(practiceMode ? "PRACTICE" : battleRun && multiplayer ? "BATTLE" : multiplayer ? "MULTIPLAYER" : "QUICKPLAY"),
+                     stencil(74, ink::chrome, {116, 122, 138, 255}));
+                if (multiplayer && lobbyFirst && seatsReady) {
+                    // The line-up waiting for a song: each player's colour, part and difficulty.
+                    static const SDL_Color seatInk[4] = {{72, 186, 96, 255}, {226, 72, 60, 255}, {250, 196, 48, 255}, {70, 138, 226, 255}};
+                    float lx = 72;
+                    for (size_t p = 0; p < seats.size(); ++p) {
+                        if (!seats[p].joined)
+                            continue;
+                        disc(lx + 7, 126, 7, 7, seatInk[p], mix(seatInk[p], {0, 0, 0, 255}, .3f), 16);
+                        const std::string who = "P" + std::to_string(p + 1) + " " + tr(seats[p].wantPart) + " " +
+                                                difficultyLetters()[std::clamp(seats[p].wantDiff, 0, 3)];
+                        text(lx + 20, 116, who, body(16, ink::dim));
+                        lx += 20 + measure(who, Face::Body, 16) + 22;
+                    }
+                } else {
+                    text(72, 110, tr("pick a track off the mixtape"), marker(26, {189, 179, 160, 255}, -3));
+                    text(470, 118, "\\m/", marker(34, {150, 152, 166, 255}, -14));
+                }
                 if (!entries.empty()) {
                     // Current order, on a strip of tape like a label on the case.
                     tape(690, 66, 230, 46, -2.5f);
@@ -6550,8 +6653,9 @@ int main(int argc, char **argv) {
                     }
                     hints({{glyphAccept, tr("KEEP")}, {glyphAlt, tr("RETRY")}, {glyphBack, tr("CANCEL")}}, 430, 470);
                 }
-            } else if (screen == Screen::Lobby && song) {
+            } else if (screen == Screen::Lobby) {
                 wall(ui, ink::crt);
+                const bool fixedSong = song && !lobbyFirst;
                 {
                     // What the band is about to play: a gig, a duel, a battle.
                     std::string mode = tr("MULTIPLAYER");
@@ -6561,85 +6665,155 @@ int main(int argc, char **argv) {
                         mode = std::string(tr("VS")) + " " + duel::rivals()[size_t(duelRival)].name;
                     else if (multiMode == MultiMode::Battle)
                         mode = tr("PLAYER VS PLAYER");
-                    auto h = stencil(68, ink::chrome, {116, 122, 138, 255});
-                    h.maxWidth = 1160;
-                    text(58, 24, mode, h);
-                    if (multiMode != MultiMode::Versus) {
-                        auto r = body(17, ink::acid);
-                        r.align = Align::Right;
-                        text(1224, 40, tr(multiMode == MultiMode::Battle ? "star phrases arm attacks: throw them with star power"
-                                          : multiMode == MultiMode::BandDuel ? "one band meter against the rival: everyone attacks"
-                                                                             : "one band meter: the band earns everyone's average stars"),
-                             r);
-                    }
+                    auto h = stencil(64);
+                    h.maxWidth = 760;
+                    text(64, 30, mode, h);
+                    const float after = 64 + std::min(760.0f, measure(mode, Face::Stencil, 64)) + 22;
+                    text(after, 58,
+                         tr(multiMode == MultiMode::Battle     ? "last one standing"
+                            : multiMode == MultiMode::BandDuel ? "beat the rival together"
+                            : multiMode == MultiMode::Band     ? "one band, one meter"
+                                                               : "get the band together"),
+                         marker(24, ink::acid, -4));
+                    std::string line;
+                    if (fixedSong)
+                        line = plainTitle(song->name) + (song->artist.empty() ? std::string() : "  \xC2\xB7  " + song->artist);
+                    else
+                        line = tr("everyone picks a part and a look, then the song");
+                    auto l = body(17, ink::dim);
+                    l.maxWidth = 1150;
+                    text(66, 108, line, l);
                 }
-                {
-                    auto sub = marker(26, ink::marker, -2);
-                    tape(300, 118, 520, 50, -1);
-                    text(300, 100, plainTitle(song->name), [&] {
-                        auto s = sub;
-                        s.align = Align::Center;
-                        return s;
-                    }());
-                }
+                // One colour per player, the fret colours in order, on the cards and the results.
+                static const SDL_Color seatInk[4] = {{72, 186, 96, 255}, {226, 72, 60, 255}, {250, 196, 48, 255}, {70, 138, 226, 255}};
+                const float cw = 272, gap = 16, top = 148, ch = 474;
+                auto dashBox = [&](float x, float y, float w, float h, SDL_Color c) {
+                    for (float t = 0; t < w; t += 14)
+                        rect(x + t, y, std::min(8.0f, w - t), 2, c), rect(x + t, y + h - 2, std::min(8.0f, w - t), 2, c);
+                    for (float t = 0; t < h; t += 14)
+                        rect(x, y + t, 2, std::min(8.0f, h - t), c), rect(x + w - 2, y + t, 2, std::min(8.0f, h - t), c);
+                };
                 for (size_t p = 0; p < seats.size(); ++p) {
-                    // Tall enough that the fifth row (hand) clears the plate's bottom screws.
-                    const float x = 64 + float(p % 2) * 600, y = 176 + float(p / 2) * 222;
-                    plate(x, y, 560, 210);
+                    const float x = 72 + float(p) * (cw + gap), y = top;
                     const auto &seat = seats[p];
-                    text(x + 24, y + 18, tr("PLAYER {}", p + 1), stencil(30, ink::chrome, ink::steel));
-                    if (!controller.connected(p)) {
-                        text(x + 24, y + 80, tr("no controller"), marker(26, ink::faint, -2));
-                        continue;
-                    }
+                    const bool pad = controller.connected(p);
                     if (!seat.joined) {
-                        text(x + 24, y + 80, tr("press A to join"), marker(28, ink::dim, -3));
+                        // An empty seat: a dashed outline waiting for its player.
+                        rect(x, y, cw, ch, {0, 0, 0, 60});
+                        dashBox(x, y, cw, ch, pad ? SDL_Color{150, 140, 122, 255} : SDL_Color{88, 82, 72, 255});
+                        auto who = stencil(24, pad ? ink::white : ink::faint);
+                        who.align = Align::Center;
+                        text(x + cw / 2, y + 170, tr("PLAYER {}", p + 1), who);
+                        if (pad) {
+                            const float pulse = .5f + .5f * float(std::sin(ui * 4));
+                            disc(x + cw / 2, y + 240, 24, 24, ink::paper, mix(ink::paper, ink::rule, .5f), 32);
+                            auto a = stencil(22, ink::marker);
+                            a.align = Align::Center, a.outlineWidth = 0;
+                            text(x + cw / 2, y + 226, "A", a);
+                            auto j = marker(24, alpha(ink::acid, .65f + .35f * pulse), -2);
+                            j.align = Align::Center;
+                            text(x + cw / 2, y + 290, tr("press A to join"), j);
+                        } else {
+                            auto j = body(15, ink::faint);
+                            j.align = Align::Center;
+                            text(x + cw / 2, y + 216, tr("no controller"), j);
+                        }
                         continue;
                     }
-                    // Five rows, each changed with left/right once picked with up/down.
-                    const std::string part =
-                        lobbyParts.empty() ? std::string("Guitar") : lobbyParts[size_t(seat.partRow)];
-                    const std::string values[seatFields] = {tr(part), tr(difficultyName(seat.diffRow)),
-                                                            tr(highwayThemes[size_t(seat.highway)].name),
-                                                            tr(look::palettes()[size_t(seat.palette)].name),
-                                                            tr(seat.lefty > 0 ? "Lefty" : "Default")};
-                    static const char *const labels[seatFields] = {"part", "difficulty", "highway", "notes",
-                                                                   "hand"};
-                    for (int f = 0; f < seatFields; ++f) {
-                        const float ry = y + 56 + float(f) * 26;
-                        const bool on = f == seat.field;
-                        if (on)
-                            rect(x + 14, ry - 3, 532, 26, {0, 0, 0, 110});
-                        text(x + 30, ry, tr(labels[f]), body(17, on ? ink::white : ink::dim));
-                        auto v = marker(22, on ? ink::acid : SDL_Color{214, 216, 226, 255}, -1);
-                        v.align = Align::Right, v.maxWidth = 250;
-                        text(x + 520, ry - 3, values[f], v);
-                        if (on) {
-                            auto arrow = body(18, ink::acid);
-                            arrow.align = Align::Center;
-                            text(x + 520 - std::min(250.0f, measure(values[f], Face::Marker, 22)) - 16, ry, "<", arrow);
-                            text(x + 536, ry, ">", arrow);
-                        }
-                        if (f == 3) // a swatch of the palette's five fret colours
-                            for (int l = 0; l < 5; ++l)
-                                disc(x + 150 + float(l) * 18, ry + 10, 6, 6,
-                                     look::palettes()[size_t(seat.palette)].lanes[size_t(l)],
-                                     mix(look::palettes()[size_t(seat.palette)].lanes[size_t(l)], {0, 0, 0, 255}, .4f), 16);
+                    card(x, y, cw, ch, ink::paper);
+                    rect(x, y, cw, 10, seatInk[p]);
+                    auto who = stencil(22, ink::marker);
+                    who.outlineWidth = 0;
+                    text(x + 20, y + 26, tr("PLAYER {}", p + 1), who);
+                    {
+                        auto hand = body(13, ink::pencil);
+                        hand.align = Align::Right;
+                        text(x + cw - 18, y + 32, tr(seat.lefty > 0 ? "lefty" : "righty"), hand);
                     }
+                    const std::string part = lobbyParts.empty() ? std::string("Guitar")
+                                                                 : lobbyParts[size_t(std::clamp(seat.partRow, 0, int(lobbyParts.size()) - 1))];
+                    // A row being changed gets the highlighter and a pair of arrows.
+                    auto arrows = [&](float ry, float rh, int field) {
+                        if (seat.field != field)
+                            return;
+                        auto a = stencil(18, ink::marker);
+                        a.outlineWidth = 0;
+                        text(x + 16, ry + rh / 2 - 12, "<", a);
+                        a.align = Align::Right;
+                        text(x + cw - 16, ry + rh / 2 - 12, ">", a);
+                    };
+                    // Part, large in marker.
+                    if (seat.field == 0)
+                        highlight(x + 8, y + 62, cw - 16, 46, alpha(ink::acid, .85f));
+                    {
+                        auto v = marker(36, ink::marker, -2);
+                        v.align = Align::Center, v.maxWidth = cw - 70;
+                        text(x + cw / 2, y + 60, tr(part), v);
+                        arrows(y + 62, 46, 0);
+                    }
+                    // Difficulty, with the four steps as pips.
+                    if (seat.field == 1)
+                        highlight(x + 8, y + 114, cw - 16, 34, alpha(ink::acid, .85f));
+                    {
+                        auto v = stencil(17, ink::marker);
+                        v.align = Align::Center, v.outlineWidth = 0;
+                        text(x + cw / 2, y + 118, tr(difficultyName(seat.diffRow)), v);
+                        for (int k = 0; k < 4; ++k)
+                            rect(x + cw / 2 - 30 + float(k) * 16, y + 142, 12, 3, k <= seat.diffRow ? ink::marker : ink::rule);
+                        arrows(y + 114, 34, 1);
+                    }
+                    // The player's own highway and notes, playing.
+                    {
+                        Settings theme = settings;
+                        theme.highway = seat.highway, theme.lefty = seat.lefty > 0;
+                        look::setPalette(size_t(seat.palette));
+                        drawHighwayPreview(theme, x + cw / 2, y + 160, 180, ui);
+                        look::setPalette(size_t(settings.palette));
+                    }
+                    // Highway, notes and hand rows.
+                    const float rowY = y + 356;
+                    static const char *const labels[3] = {"highway", "notes", "hand"};
+                    for (int f = 2; f < seatFields; ++f) {
+                        const float ry = rowY + float(f - 2) * 28;
+                        const bool on = seat.field == f;
+                        if (on)
+                            highlight(x + 8, ry - 4, cw - 16, 28, alpha(ink::acid, .85f));
+                        text(x + 20, ry, tr(labels[f - 2]), body(13, ink::pencil));
+                        const std::string value = f == 2   ? tr(highwayThemes[size_t(seat.highway)].name)
+                                                  : f == 3 ? tr(look::palettes()[size_t(seat.palette)].name)
+                                                           : tr(seat.lefty > 0 ? "Lefty" : "Default");
+                        auto v = marker(19, ink::marker, -1);
+                        v.align = Align::Right, v.maxWidth = f == 3 ? 104 : 150;
+                        text(x + cw - (on ? 30 : 18), ry - 3, value, v);
+                        if (on) {
+                            auto a = body(15, ink::marker);
+                            a.align = Align::Right;
+                            text(x + cw - 14, ry, ">", a);
+                        }
+                        if (f == 3) // the palette's five fret colours
+                            for (int l = 0; l < 5; ++l) {
+                                const auto c = look::palettes()[size_t(seat.palette)].lanes[size_t(l)];
+                                disc(x + 84 + float(l) * 13, ry + 8, 5, 5, c, mix(c, {0, 0, 0, 255}, .35f), 14);
+                            }
+                    }
+                    dashed(x + 18, x + cw - 18, y + ch - 30);
+                    auto foot = body(12, SDL_Color{120, 111, 98, 255});
+                    foot.align = Align::Center;
+                    text(x + cw / 2, y + ch - 22, tr("up/down choose  \xC2\xB7  left/right change"), foot);
                 }
                 {
                     size_t ready = 0;
                     for (auto &s : seats)
-                        if (s.joined)
-                            ++ready;
+                        ready += s.joined;
                     auto note = marker(26, ready >= 2 ? ink::acid : ink::dim, -2);
                     note.align = Align::Center;
-                    text(640, 622, tr(ready >= 2 ? "press PLUS to start" : "at least two players needed"),
+                    text(640, 636,
+                         tr(ready < 2 ? "at least two players needed" : fixedSong ? "press PLUS to start" : "press PLUS to pick the song"),
                          note);
                 }
                 if (!message.empty())
                     text(60, 690, message, marker(22, messageInk(), -1));
-                hints({{glyphAccept, tr("JOIN")}, {"^v", tr("CHOOSE")}, {"<>", tr("CHANGE")}, {glyphBack, tr("LEAVE")}});
+                hints({{glyphAccept, tr("JOIN")}, {"+", tr(fixedSong ? "START" : "SONG")}, {glyphBack, tr("LEAVE")}}, 58, 680);
             } else if (multi && song) {
                 // During the count-in the board is frozen where the song will
                 // resume, so everyone can see what is about to arrive.
@@ -6919,97 +7093,199 @@ int main(int argc, char **argv) {
                     if (!stageOnly)
                         text(640, 430, tr("get ready"), ready);
                 }
-                if (screen == Screen::Paused || screen == Screen::Results) {
-                    rect(0, 0, W, H, {5, 5, 8, Uint8(stageOnly ? 70 : 238)});
+                if (screen == Screen::Paused) {
+                    rect(0, 0, W, H, {5, 5, 8, 238});
                     auto heading = stencil(84, ink::chrome, {116, 122, 138, 255});
                     heading.align = Align::Center;
                     heading.glow = alpha(ink::blood, .8f), heading.glowSpread = 1.2f;
-                    std::string title = tr(screen == Screen::Paused ? "PAUSED" : "FINAL STANDINGS");
-                    std::string subtitle;
-                    if (screen == Screen::Results && multiMode == MultiMode::Battle && battleWinner >= 0) {
+                    text(640, 40, tr("PAUSED"), heading);
+                    menu(640, 300, 62, {tr("RESUME"), tr("RESTART"), tr("QUIT TO SONG LIST")}, pauseRow, ui, 560, 34);
+                    hints({{glyphAccept, tr("SELECT")}, {glyphBack, tr("RESUME")}});
+                } else if (screen == Screen::Results) {
+                    const bool together = multiMode == MultiMode::Band || multiMode == MultiMode::BandDuel;
+                    if (stageOnly) {
+                        // The stage stays in view: a strip at the top, the cards along the bottom.
+                        for (int i = 0; i < 14; ++i)
+                            rect(0, float(i) * 10, W, 10, {12, 10, 9, Uint8(220 - i * 15)});
+                        for (int i = 0; i < 12; ++i)
+                            rect(0, 420 + float(i) * 10, W, 10, {12, 10, 9, Uint8(i * 18)});
+                        rect(0, 540, W, H - 540, {12, 10, 9, 210});
+                    } else {
+                        concertHall(ui, ui * 2.1);
+                        rect(0, 0, W, H, {14, 12, 10, 175});
+                    }
+                    // The heading: who won, or how the band did.
+                    std::string title = tr("FINAL STANDINGS"), tagline = tr("who rocked hardest");
+                    if (multiMode == MultiMode::Battle && battleWinner >= 0) {
                         const size_t w = size_t(battleWinner);
                         title = tr("PLAYER {} WINS!", (w < lobbySeats.size() ? lobbySeats[w] : w) + 1);
-                    } else if (screen == Screen::Results && multiMode == MultiMode::BandDuel) {
+                        tagline = tr("last one standing");
+                    } else if (multiMode == MultiMode::BandDuel) {
                         const auto &rv = duel::rivals()[size_t(duelRival)];
                         title = tr(duelOutcome > 0 ? "VICTORY!" : "DEFEAT");
-                        subtitle = duelOutcome > 0 ? tr("The band beat {}", rv.name) : tr("{} wins this one. Throw more attacks!", rv.name);
-                    } else if (screen == Screen::Results && multiMode == MultiMode::Band) {
+                        tagline = duelOutcome > 0 ? tr("The band beat {}", rv.name) : tr("{} wins this one. Throw more attacks!", rv.name);
+                    } else if (multiMode == MultiMode::Band) {
                         title = tr(multi->bandFailed ? "BOOED OFF" : "GIG DONE");
+                        tagline = tr(multi->bandFailed ? "everyone has to play" : "band stars: the average of everyone's");
                     }
-                    text(640, 40, title, heading);
-                    if (screen == Screen::Results && multiMode == MultiMode::Band && !multi->bandFailed) {
-                        // The band's stars: everyone's average, rounded down.
-                        const SDL_Color gold{255, 196, 40, 255};
+                    {
+                        auto h = stencil(60);
+                        h.maxWidth = 720;
+                        text(64, 28, title, h);
+                        const float after = 64 + std::min(720.0f, measure(title, Face::Stencil, 60)) + 22;
+                        auto t = marker(22, ink::acid, -4);
+                        t.maxWidth = 1216 - after;
+                        text(after, 52, tagline, t);
+                        auto l = body(16, ink::dim);
+                        l.maxWidth = 760;
+                        text(66, 100, plainTitle(song->name) + (song->artist.empty() ? std::string() : "  \xC2\xB7  " + song->artist), l);
+                    }
+                    if (multiMode == MultiMode::Band && !multi->bandFailed) {
+                        // The band's stars, big, top right.
                         for (int k = 0; k < 5; ++k)
-                            star(560 + k * 40, 150, 16, 0, k < bandStarsNow ? gold : SDL_Color{66, 60, 54, 255}, {18, 18, 22, 255});
-                        subtitle = tr("band stars: the average of everyone's");
+                            star(1028 + float(k) * 42, 112, 17, 0, k < bandStarsNow ? SDL_Color{255, 196, 40, 255} : SDL_Color{70, 63, 55, 255},
+                                 {18, 18, 22, 255});
                     }
-                    if (screen == Screen::Results && !subtitle.empty()) {
-                        auto sub = marker(24, ink::marker, -1);
-                        sub.align = Align::Center;
-                        tape(640, 196, 760, 44, -1);
-                        text(640, 180, subtitle, sub);
+                    static const SDL_Color seatInk[4] = {{72, 186, 96, 255}, {226, 72, 60, 255}, {250, 196, 48, 255}, {70, 138, 226, 255}};
+                    static const char *const places[4] = {"1st", "2nd", "3rd", "4th"};
+                    static const SDL_Color placeInk[4] = {{214, 150, 20, 255}, {120, 124, 134, 255}, {170, 104, 52, 255}, {120, 111, 98, 255}};
+                    auto board = multi->standings();
+                    if (multiMode == MultiMode::Battle) {
+                        // A battle is won by staying in: the winner, those still standing, then the knocked out.
+                        std::stable_sort(board.begin(), board.end(), [&](const auto &a, const auto &b) {
+                            auto key = [&](const MultiSession::Standing &s) {
+                                return std::make_tuple(int(s.player) == battleWinner, !multi->isOut(s.player), (*multi)[s.player].meter, s.score);
+                            };
+                            return key(a) > key(b);
+                        });
+                        for (size_t r = 0; r < board.size(); ++r)
+                            board[r].rank = int(r) + 1;
                     }
-                    if (screen == Screen::Paused)
-                        menu(640, 300, 62, {tr("RESUME"), tr("RESTART"), tr("QUIT TO SONG LIST")}, pauseRow, ui, 560, 34);
-                    if (screen == Screen::Results && stageOnly) {
-                        // The stage stays in view: the band in a row along the bottom.
-                        rect(0, 520, W, 130, {5, 5, 8, 200});
-                        const float colW = float(W) / float(n);
-                        for (size_t i = 0; i < n; ++i) {
-                            const auto &p = (*multi)[i];
-                            const float cx = colW * (float(i) + .5f);
-                            const size_t seat = i < lobbySeats.size() ? lobbySeats[i] : i;
-                            auto who = stencil(28, ink::white, ink::dim);
-                            who.align = Align::Center;
-                            text(cx, 532, tr("PLAYER {}", seat + 1) + "  " + tr(p.track->instrument), who);
-                            auto sc = stencil(34);
-                            sc.align = Align::Center;
-                            text(cx, 568, grouped(int(p.score)), sc);
-                            for (int k = 0; k < 5; ++k)
-                                star(cx - 60 + k * 30, 626, 10, 0,
-                                     k < seatStars[i] ? SDL_Color{255, 196, 40, 255} : SDL_Color{66, 60, 54, 255}, {18, 18, 22, 255});
+                    const size_t count = board.size();
+                    const float gap = 18, cw = std::min(300.0f, (1136 - gap * float(count - 1)) / float(count));
+                    const float left = 640 - (cw * float(count) + gap * float(count - 1)) / 2;
+                    int mvp = 0; // the band's top score
+                    for (size_t r = 0; r < count; ++r)
+                        if (board[r].score > board[size_t(mvp)].score)
+                            mvp = int(r);
+                    for (size_t r = 0; r < count; ++r) {
+                        const auto &row = board[r];
+                        const auto &p = (*multi)[row.player];
+                        const size_t seat = row.player < lobbySeats.size() ? lobbySeats[row.player] : row.player;
+                        const bool first = !together && row.rank == 1;
+                        const bool compact = stageOnly;
+                        // A podium: the winner's card stands taller.
+                        const float x = left + float(r) * (cw + gap);
+                        const float y = compact ? 452 : together ? 150 : first ? 142 : 186;
+                        const float h = compact ? 228 : together ? 470 : 650 - y - 22;
+                        const bool out = multi->isOut(row.player);
+                        // Cards slide up one after another.
+                        const float in = std::clamp(float(now() - screenChangedAt) * 3 - float(r) * .35f, 0.0f, 1.0f);
+                        const float yy = y + (1 - in * in * (3 - 2 * in)) * 60;
+                        const Uint8 a = Uint8(255 * in);
+                        if (!a)
+                            continue;
+                        card(x, yy, cw, h, out ? SDL_Color{214, 206, 188, 255} : first ? ink::paperLight : ink::paper);
+                        rect(x, yy, cw, 10, seatInk[seat % 4]);
+                        float cy = yy + 22;
+                        if (!together) {
+                            auto pl = marker(compact ? 30 : first ? 52 : 40, placeInk[std::min(row.rank, 4) - 1], -4);
+                            text(x + 18, cy - 6, tr(places[std::min(row.rank, 4) - 1]), pl);
+                            cy += compact ? 34 : first ? 58 : 46;
+                        } else if (int(r) == mvp && count > 1 && !compact)
+                            tag(x + cw - 44, yy + 34, tr("MVP"), ink::blood, 6);
+                        if (first && !compact)
+                            sticker(x + cw - 40, yy + 46, 30, 12, {255, 196, 40, 255}, tr("WIN"));
+                        if (out)
+                            tag(x + cw - 40, yy + 40, tr("KO"), ink::blood, -8);
+                        auto who = stencil(compact ? 18 : 22, ink::marker);
+                        who.outlineWidth = 0;
+                        text(x + 18, cy, tr("PLAYER {}", seat + 1), who);
+                        cy += compact ? 24 : 30;
+                        text(x + 18, cy, std::string(tr(p.track->instrument)) + "  \xC2\xB7  " + tr(difficultyName(p.track->difficulty)),
+                             body(13, ink::pencil));
+                        cy += compact ? 22 : 30;
+                        {
+                            // The score, as big as the card allows.
+                            const std::string sc = grouped(int(row.score));
+                            auto v = stencil(compact ? 30 : first ? 46 : 38, ink::marker);
+                            v.outlineWidth = 0;
+                            v.size = fitSize(sc, v, cw - 36);
+                            text(x + 18, cy, sc, v);
+                            cy += v.size + (compact ? 10 : 16);
                         }
-                    } else if (screen == Screen::Results) {
-                        const auto board = multi->standings();
-                        for (size_t r = 0; r < board.size(); ++r) {
-                            const auto &row = board[r];
-                            const float y = multiMode == MultiMode::Versus ? 168 + float(r) * 104 : 232 + float(r) * 98;
-                            const bool winner = row.rank == 1;
-                            tape(640, y + 42, 1020, 92, r % 2 ? .6f : -.6f, winner ? 1.f : .82f);
-                            auto place = stencil(58, winner ? SDL_Color{255, 214, 84, 255} : ink::chrome,
-                                                 winner ? SDL_Color{190, 140, 20, 255} : ink::steel);
-                            text(170, y + 8, std::to_string(row.rank), place);
-                            const size_t seat = row.player < lobbySeats.size() ? lobbySeats[row.player] : row.player;
-                            text(240, y + 16, tr("PLAYER {}", seat + 1), stencil(34, ink::white, ink::dim));
-                            const auto &p = (*multi)[row.player];
-                            text(240, y + 58, std::string(tr(p.track->instrument)) + "  /  " + tr(difficultyName(p.track->difficulty)),
-                                 body(18, ink::faint));
-                            auto value = stencil(46);
-                            value.align = Align::Right;
-                            text(900, y + 18, grouped(int(row.score)), value);
-                            auto detail = body(19, ink::dim);
-                            detail.align = Align::Right;
-                            text(1100, y + 14, tr("{}% hit", int(row.accuracy * 100)), detail);
-                            text(1100, y + 44, tr("{} streak", row.maxCombo), detail);
-                            if (row.fullCombo && p.hits > 0)
-                                sticker(1178, y + 42, 32, -10, {255, 196, 40, 255}, "FC");
-                            if (multiMode == MultiMode::Band || multiMode == MultiMode::BandDuel)
-                                for (int k = 0; k < 5; ++k)
-                                    star(560 + k * 28, y + 74, 10, 0,
-                                         k < seatStars[row.player] ? SDL_Color{255, 196, 40, 255} : SDL_Color{66, 60, 54, 255},
-                                         {18, 18, 22, 255});
+                        const int stars = together ? seatStars[row.player] : starsFor(row.accuracy, out);
+                        for (int k = 0; k < 5; ++k)
+                            star(x + 30 + float(k) * (compact ? 26 : 32), cy + 10, compact ? 10 : 13, 0,
+                                 k < stars ? SDL_Color{255, 196, 40, 255} : SDL_Color{196, 186, 166, 255}, {58, 53, 46, 255});
+                        cy += compact ? 30 : 42;
+                        if (compact) {
+                            text(x + 18, cy, tr("{}% hit", int(row.accuracy * 100)) + "   " + tr("{} streak", row.maxCombo), body(13, ink::pencil));
+                            continue;
+                        }
+                        // Accuracy as a bar, then the streak and notes.
+                        dashed(x + 18, x + cw - 18, cy);
+                        cy += 16;
+                        text(x + 18, cy, tr("notes hit"), body(13, ink::pencil));
+                        auto pc = stencil(18, ink::marker);
+                        pc.outlineWidth = 0, pc.align = Align::Right;
+                        text(x + cw - 18, cy - 4, std::to_string(int(row.accuracy * 100)) + "%", pc);
+                        cy += 24;
+                        rect(x + 18, cy, cw - 36, 8, {214, 204, 184, 255});
+                        rect(x + 18, cy, (cw - 36) * float(std::clamp(row.accuracy, 0.0, 1.0)), 8, seatInk[seat % 4]);
+                        cy += 24;
+                        const std::pair<const char *, std::string> stats[] = {
+                            {"best streak", std::to_string(row.maxCombo)},
+                            {"notes", std::to_string(p.hits) + " / " + std::to_string(p.state.size())},
+                            {"misses", std::to_string(row.misses)}};
+                        for (const auto &[label, value] : stats) {
+                            if (cy > yy + h - 34)
+                                break;
+                            text(x + 18, cy, tr(label), body(13, ink::pencil));
+                            auto v = body(15, ink::marker);
+                            v.align = Align::Right;
+                            text(x + cw - 18, cy - 1, value, v);
+                            cy += 24;
+                        }
+                        if (row.fullCombo && p.hits > 0)
+                            sticker(x + cw - 42, yy + h - 40, 28, -10, {255, 196, 40, 255}, "FC");
+                        // Bragging rights, each to whoever led that column alone or tied, unless everyone did.
+                        if (count > 1) {
+                            auto leads = [&](auto value, bool low) {
+                                int best = 0, tied = 0;
+                                for (size_t k = 0; k < count; ++k) {
+                                    const auto v = value(board[k]);
+                                    if (k == 0 || (low ? v < best : v > best))
+                                        best = v;
+                                }
+                                for (size_t k = 0; k < count; ++k)
+                                    tied += value(board[k]) == best;
+                                return value(row) == best && tied < int(count);
+                            };
+                            std::vector<std::string> brag;
+                            if (leads([](const MultiSession::Standing &s) { return int(s.accuracy * 1000); }, false))
+                                brag.push_back(tr("SHARPEST"));
+                            if (leads([](const MultiSession::Standing &s) { return s.maxCombo; }, false))
+                                brag.push_back(tr("STREAK KING"));
+                            if (leads([](const MultiSession::Standing &s) { return s.misses; }, true))
+                                brag.push_back(tr("CLEANEST"));
+                            // Laid out left to right along the bottom, wrapping upward, clear of the FC sticker.
+                            float bx = x + 18, by = yy + h - 30;
+                            const float right = x + cw - (row.fullCombo && p.hits > 0 ? 84 : 14);
+                            for (size_t b = 0; b < brag.size(); ++b) {
+                                const float tw = measure(brag[b], Face::Stencil, 13, 1) + 20;
+                                if (bx + tw > right && bx > x + 18)
+                                    bx = x + 18, by -= 28;
+                                tag(bx + tw / 2, by, brag[b],
+                                    b == 0 ? SDL_Color{58, 53, 46, 255} : b == 1 ? ink::blood : SDL_Color{48, 110, 80, 255},
+                                    b % 2 ? 4.f : -4.f);
+                                bx += tw + 8;
+                            }
                         }
                     }
-                    auto note = marker(26, ink::dim, -2);
-                    note.align = Align::Center;
-                    if (screen == Screen::Results)
-                        text(640, 668, tr(careerRun ? "A plays again   B returns to the career"
-                                          : battleRun ? "A plays again   B returns to the battles"
-                                                      : "A plays again   B returns to the song list"),
-                             note);
-                    else
-                        hints({{glyphAccept, tr("SELECT")}, {glyphBack, tr("RESUME")}});
+                    hints({{glyphAccept, tr("PLAY AGAIN")},
+                           {glyphBack, tr(careerRun ? "CAREER" : battleRun && !lobbyFirst ? "BATTLES" : "SONG LIST")}},
+                          58, 680);
                 }
                 if (!message.empty())
                     text(60, H - 28, message, marker(22, messageInk(), -1));
@@ -7693,8 +7969,22 @@ int main(int argc, char **argv) {
                         openSections();
                         sectionRow = 2;
                     } else if (o == "lobby") {
-                        multiplayer = true;
+                        // SWITCH_HERO_FIRST: players before the song; SWITCH_HERO_PLAYERS=n seats taken.
+                        multiplayer = true, lobbyFirst = std::getenv("SWITCH_HERO_FIRST") != nullptr;
                         openLobby();
+                        const int taken = std::getenv("SWITCH_HERO_PLAYERS") ? std::atoi(std::getenv("SWITCH_HERO_PLAYERS")) : 1;
+                        for (int p = 1; p < std::clamp(taken, 1, 4); ++p) {
+                            seats[size_t(p)].joined = true, seats[size_t(p)].field = p % seatFields;
+                            seats[size_t(p)].highway = (p * 3) % int(highwayThemes.size()), seats[size_t(p)].palette = p * 2;
+                            seats[size_t(p)].wantPart = p == 1 ? "Bass" : "Guitar", seats[size_t(p)].lefty = p == 2;
+                        }
+                        seatParts();
+                        if (std::getenv("SWITCH_HERO_FLOW")) {
+                            // The players-first path end to end: lobby done, song picked, play.
+                            seatsReady = true;
+                            fitSeats();
+                            startMulti();
+                        }
                     } else if (o == "pause" || o == "results" || o == "play") {
                         if (const char *lk = std::getenv("SWITCH_HERO_LOOK"))
                             career.active = true, career.avatar = avatar::parse(lk);
