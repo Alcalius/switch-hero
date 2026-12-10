@@ -17,10 +17,14 @@ namespace ink {
 // Mixtape palette: cream paper and ink on a warm dark ground, one highlighter yellow.
 const SDL_Color white = {239, 230, 210, 255}, dim = {189, 179, 160, 255}, faint = {138, 129, 115, 255},
                 acid = {255, 210, 63, 255}, blood = {200, 50, 43, 255}, crt = {255, 190, 110, 255},
-                marker = {35, 32, 28, 255}, chrome = {239, 230, 210, 255}, steel = {239, 230, 210, 255},
+                marker = {244, 239, 228, 255}, chrome = {239, 230, 210, 255}, steel = {239, 230, 210, 255},
                 power = {90, 200, 255, 255}, paper = {239, 230, 210, 255}, paperLight = {246, 239, 223, 255},
-                pencil = {58, 53, 46, 255}, rule = {184, 173, 151, 255}, ground = {27, 24, 21, 255},
+                pencil = {207, 198, 180, 255}, rule = {110, 104, 94, 255}, ground = {27, 24, 21, 255},
                 mint = {122, 211, 168, 255};
+// Vinyl Edition accents: neon cyan and magenta, a stage gold, and the muted
+// warm grey of small capitals labels.
+const SDL_Color cyan = {41, 227, 255, 255}, magenta = {255, 79, 216, 255}, gold = {255, 210, 63, 255},
+                label = {156, 147, 132, 255}, panelFill = {10, 9, 14, 218}, panelEdge = {239, 230, 210, 38};
 }
 // Fret lane colours (green, red, yellow, blue, orange, open) of the palette
 // in use. setPalette() changes them.
@@ -57,6 +61,11 @@ void shutdown();
 // above all - belongs outside the pair, or it is drawn once per player and the
 // seams show.
 void setViewport(size_t player, size_t players);
+// Two players, full height: each tall pane shows the middle 640x720 of the
+// 1280x720 frame at full size (centred on x = 640), clipped to the pane,
+// instead of the whole frame letterboxed at half size. Boards drawn around
+// the centre then get the screen's full height.
+void setViewportTall(size_t player);
 void clearViewport();
 // Where player `p`'s pane sits, in screen units, for drawing the dividers.
 SDL_FRect paneRect(size_t player, size_t players);
@@ -94,6 +103,7 @@ void quad(SDL_FPoint a, SDL_FPoint b, SDL_FPoint c, SDL_FPoint d, SDL_Color col)
 void thickLine(float x1, float y1, float x2, float y2, float width, SDL_Color c);
 void disc(float cx, float cy, float rx, float ry, SDL_Color inner, SDL_Color outer, int segments = 40);
 void glow(float x, float y, float w, float h, SDL_Color c); // additive soft light
+void softShadow(float x, float y, float w, float h, float alpha); // a blurred dark blot
 SDL_Color mix(SDL_Color a, SDL_Color b, float t);
 SDL_Color alpha(SDL_Color c, float a);
 float hash01(uint32_t v);
@@ -102,7 +112,12 @@ float hash01(uint32_t v);
 void wall(double time, SDL_Color light); // grungy wall, CRT light, dust
 // A concert hall behind split-screen boards: LED wall, sweeping beams, a crowd.
 // Cheap: flat shapes and glows, drawn once behind every pane.
-void concertHall(double time, double beat);
+void concertHall(double time, double beat, bool crowd = true); // crowd off in split-screen
+// The song backdrop (art: from blurredArtwork): scene 0 is that art with bokeh lights over it,
+// 1 the lights alone, 2 the art up front with a few lights. Without art it is
+// always the lights.
+void songBackdrop(int scene, SDL_Texture *art, const std::array<SDL_Color, 3> &palette, uint32_t seed, double time,
+                  double beat);
 // Vignette, scanlines and film grain over the finished frame. Call last, once,
 // after every other draw: the grade has to fall across the whole image for it to
 // look like one photograph instead of stacked layers.
@@ -125,13 +140,52 @@ struct Image {
     std::vector<Uint8> rgba;
 };
 Image decodeArtwork(const fs::path &folder);
+// Three bright colours for lights, from the art's most colourful hues; one of a
+// few preset palettes, chosen by seed, when the art is empty or grey.
+std::array<SDL_Color, 3> artPalette(const Image &img, uint32_t seed);
+// A tiny, blurred copy of the art for the song backdrop; null for an empty image.
+SDL_Texture *blurredArtwork(const Image &img);
 // A JPEG or PNG in memory, scaled down to at most 512 px a side. Empty on failure.
-Image decodeImage(const std::string &bytes);
+Image decodeImage(const std::string &bytes, int maxSide = 512);
 SDL_Texture *uploadArtwork(const Image &image); // null for an empty image
 SDL_Texture *loadArtwork(const fs::path &folder);
+// A picture from the assets folder (such as "menu/logo.png"), loaded once and
+// kept; null when it is missing. picture() draws one at (x, y), at its own
+// size unless w and h are given.
+SDL_Texture *assetImage(const std::string &relative);
+// Lets a picture go (its texture is freed); the next use loads it again.
+void dropPicture(const std::string &relative);
+void picture(const std::string &relative, float x, float y, float w = -1, float h = -1, SDL_Color mod = {255, 255, 255, 255});
+// The main menu's turntable, pre-drawn in perspective, with its record
+// spinning and its tonearm lifting, swinging in and playing on an 18 s loop.
+// A page's entrance: what is drawn from now on is moved right by dx and drawn
+// at `alpha` (1 and 0 to stop), except inside a StillScope: backdrops and the stage.
+void setEntrance(float dx, float alpha);
+struct StillScope {
+    StillScope();
+    ~StillScope();
+    StillScope(const StillScope &) = delete;
+    StillScope &operator=(const StillScope &) = delete;
+};
+// The menu's turntable, moved by (dx, dy), its record raised by recordDy (negative
+// is up) and turned to spinAngle radians (or at 33 1/3 rpm by `time` when below 0).
+void turntable(double time, float dy = 0, float dx = 0, float recordDy = 0, double spinAngle = -1);
+// Any texture through the batch, stretched to the rectangle.
+void texture(SDL_Texture *t, float x, float y, float w, float h, SDL_Color mod = {255, 255, 255, 255});
+// The bytes of a file from the assets folder (RomFS on the console); empty when missing.
+std::vector<Uint8> assetBytes(const std::string &relative);
 void photo(SDL_Texture *art, float cx, float cy, float size, float angleDeg, float shade = 1);
 void sticker(float cx, float cy, float r, float angleDeg, SDL_Color fill, const std::string &label);
 void star(float cx, float cy, float r, float angleDeg, SDL_Color fill, SDL_Color edge);
+// A rounded rectangle; with an edge colour, a one-pixel border around it.
+void roundRect(float x, float y, float w, float h, float r, SDL_Color fill, SDL_Color edge = {0, 0, 0, 0});
+// The Vinyl Edition panel: dark glass with a faint warm border.
+void panel(float x, float y, float w, float h, float r = 8);
+// A band between radii r0 and r1 from angle a0 to a1 (radians, 0 = right,
+// clockwise on screen), with round-free flat ends.
+void arc(float cx, float cy, float r0, float r1, float a0, float a1, SDL_Color c);
+// A bar track with a rounded fill from 0 to `fill` (0..1), lit in `c`.
+void progressBar(float x, float y, float w, float h, float fill, SDL_Color c, SDL_Color c2 = {0, 0, 0, 0});
 void button(float x, float y, const std::string &glyph, const std::string &label); // controller hint
 // The same hint as a fret-coloured button, for guitar controls.
 void fretButton(float x, float y, size_t lane, const std::string &label);

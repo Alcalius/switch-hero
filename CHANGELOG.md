@@ -1,5 +1,176 @@
 # Changelog
 
+## 0.5.0 — Vinyl Edition (by Alcalius)
+
+- Career guitarist remade as a chibi vinyl toy: a big round head, soft clay
+  shading, sneakers and a toy-sized guitar, strumming in time with the song
+  on stage and posing in the shop and the character creator. Every hair
+  style, hat, pair of glasses, jacket, guitar shape and finish, and all the
+  colours combine on it. The pieces are ray-marched ahead of time into
+  assets/chibi.bin (tools/chibi_bake.cpp) and stacked by depth at run time.
+- The house guitarist (Quickplay, blank tapes) is a chibi too: long dark
+  hair, shades, the red tee and the black vest.
+- The band and the rivals are chibi toys too, each with a strumming,
+  singing or drumming loop: Nina at the mic, Luna on bass, Bento behind his
+  own toy kit (the band's name on its kick drum), and the seven rivals with
+  their signature guitars. A rival cheers with a fist up when they win a duel
+  and sulks when they lose. Baked with tools/chibi_bake.cpp --cast-frames
+  into assets/cast/.
+- Every career venue is now a toy diorama, ray-marched ahead of time from
+  four camera angles (and the shop's close-up): Bento's garage with the
+  pegboard and the old couch, the tavern's string lights and barrels, the
+  campus block party, the neon club, the brick vault underground, the
+  sunset festival, the arena and the stadium with their big screens, the
+  Inferno's lava cavern, the harbour barge, the glacier under an aurora,
+  the orbital station over the Earth, and a warm club for Quickplay. The
+  show still cuts between the shots; inside each one the camera now pushes
+  in slowly, and the light beams, light pools, crowd, sparks and fire are
+  live on top. Baked with tools/chibi_bake.cpp --venue into assets/venues/.
+- The edition is now called the Vinyl Edition by Alcalius: the logo under
+  SWITCH HERO, the welcome page and the credits say so.
+- Eyebrows sit on the face: they were sunk into the head, so only their
+  outer tips showed as dots. The player, the band and the rivals all have
+  their brows back.
+- Multiplayer songs count in the song list: every player who finishes gets
+  their score and stars recorded under their part and difficulty, so the
+  song no longer shows NEW afterwards.
+- In the shop's colour rows A only confirms; left and right paint.
+- A new wardrobe: the shop sells the pieces and every colour is free. Each
+  category ends in colour rows (left and right paint them) from a palette of
+  24, with a second colour where a piece has a pattern: the stripes, the
+  flannel's plaid, a baseball tee's sleeves, a jersey's bands, track pants'
+  side stripe and the shoes' soles and laces. Jackets, hats and hair are
+  painted the same way, hair in twelve shades now (ginger, pink, blue, teal,
+  green and silver join the six). New pieces: tank top, flannel, baseball tee
+  and jersey; shorts, ripped jeans, track pants and a skirt. The old colour
+  items are gone; a jacket colour bought before carries over. Prize pieces
+  keep their own colours.
+- Hats fit the chibi's head: the cowboy hat's crown and brim are sized to
+  sit over it, and hair no longer pokes through a cap, beanie or hat (buns,
+  crests and fringes are tucked under).
+- The count-in (3, 2, 1) restyled: each number pops in white with a violet
+  glow inside a square of light that opens out and fades, over "GET READY"
+  in small gold capitals. The pause menu matches the other menus, in single
+  player and in multiplayer alike.
+- New menu sounds: soft glass mallets in key with the menu music (a tick to
+  move, a rising fourth to confirm, a falling third to go back, a pop for
+  switches) instead of the old guitar plucks.
+- Squarer menus: panels, chips, tabs and buttons round their corners by
+  three pixels at most.
+- Every menu page slides in: forward from the right, back from the left,
+  fading up over the backdrop, which stays put (as does the stage behind the
+  career and the shop). Pages inside a menu count too: the play menu, the
+  options pages, the filters, the band book. Songs still fade in and out.
+- New menu music: sixteen bars of a warm chill groove in F at 88 BPM, an
+  electric piano, a pad, a round bass, soft drums and a bell melody with an
+  echo, through a stereo reverb. No more tape hiss. Still synthesized at
+  start-up (on a spare core), so the game ships no audio files.
+- A title screen: the logo big over the stage haze and "press A to start"
+  once the library is read. Pressing A plays the menu in: the logo glides to
+  its corner, the options slide in one after another, the turntable rises
+  from below, then the record drops onto it from above, lands on the platter, hops
+  and only then starts to turn. The turntable sits a little further left,
+  closer to the menu.
+- Song list filters (ZL): genres (the library's most common, from song.ini),
+  language (Spanish, English, Portuguese or other: song.ini's when it says,
+  otherwise guessed from the title, artist and genre) and intensity (chill to
+  brutal, from song.ini's guitar difficulty). The list, random picks and the
+  letter jumps keep to the songs that match. The library cache now keeps
+  genre, language and intensity, so the first start after updating reads
+  the SD card again.
+- New setlists for a career (ZL on the career screen): songs not played yet
+  are swapped for others from the library of about the same weight, so every
+  venue keeps its intensity, optionally of one genre or language, or every
+  song at once. Played songs keep their place and stars; cash, wardrobe and
+  beaten rivals stay. An unbeaten rival's duel moves to the new encore.
+- The menus stand in a new hall of violet and magenta stage haze, with
+  bokeh lights above and their glow reflected on a glossy floor.
+- The crowd is made of chibi toy fans seen from behind, eight of them in
+  different hair, hats and clothes, bouncing on the beat and throwing their
+  arms up, light sticks and phones in the air as the song heats up. The pit
+  fills up along the career: five friends in the garage, a packed house at
+  the stadium and past it. Baked with tools/chibi_bake.cpp --fans into
+  assets/fans/.
+- Four new guitar shapes in the shop (Flying V, Devil Horns, Acoustic and a
+  four-string Bass) and seven new finishes (Wood, Glitter, Gradient, Pearl,
+  Tie-Dye, Stickers, Chrome), painted with the guitar's two colours. The
+  acoustic is toy-sized like the rest, with the strumming arm over it.
+- The chibi guitarist's wardrobe grew: a hoodie and a striped tee, a studded
+  leather jacket, high-tops, boots, cowboy boots and platforms, and round the
+  neck headphones, a chain, a scarf or a gold star. A new FACE section in the
+  shop (free, like the creator) picks the eyes (happy, wide open, smug, wink,
+  starry), the mouth (smile, grin, shout, smirk, tongue out) and a moustache,
+  goatee or full beard; the creator has rows for the eyes and the mouth.
+- Fixed on the console: the chibi guitarist flickering between looks and
+  vanishing in the tape picker, the shop and on stage. Each frame is now its
+  own texture cut to the figure, made fresh when the look changes; the band
+  and rival frames are trimmed and smaller, using about a third of the memory.
+- The chibi never blinks out: a frame still being made shows the nearest
+  ready one, and a failed upload is retried a second later.
+- The NRO is credited to Alcalius, with the edition's cover as its
+  icon. release/extras/config/CardsNX/my-pictures holds the grid, hero,
+  logo and icon art for CardsNX (copy the config folder to the SD root).
+- Opened in applet mode (from the Album), the main menu says so: the game has
+  less memory there and HOME closes it. The forwarder or holding R while
+  starting a game runs it as an application.
+- log.txt also notes focus changes and close requests, and the previous
+  run's log is kept as log-previous.txt.
+- The console writes the game's messages to switch/switch-hero/log.txt.
+- After a duel the guitarist celebrates with a fist up and a grin, or sulks.
+- The harbour's pirate boss is Captain Marie (Capitana Marie in Spanish).
+- Starting a career shows the loading screen while the setlists are dealt
+  from the library, instead of freezing on a big card.
+- Premium redesign of the whole game: Big Shoulders Display and Barlow
+  Condensed everywhere, dark glass panels over blurred stage lights, gold
+  numbered lists, pills and chips.
+- Main menu: a turntable with a spinning record and a tonearm that lifts,
+  swings in and plays; the slanted logo; library count and connected players.
+- Gameplay: capsule notes with chrome caps and capsule fret buttons; the NEON
+  STAGE highway with the rock and star power meters along its rails; new HUD
+  with song card, score panel, multiplier ring, song and star progress and
+  big streak call-outs.
+- Song list, difficulty, pause and results rebuilt in the new style; results
+  choices sit in a row.
+- Multiplayer in handheld too, up to four players; Battle moved to the
+  multiplayer page; menus follow the left stick and every player's controller.
+- Two-player split-screen rebuilt: each player gets a tall, full-size board
+  that runs the whole height of the screen, the single player score card and
+  multiplier ring in a strip above it, and the rock and star power meters on
+  the rails. Three and four players get the same pieces in their quadrants.
+  The crowd is gone from split-screen, and the band meter and duel gauge sit
+  in the top bar with two players.
+- The song card shows the album art (album.png/jpg or cover.png/jpg in the
+  song folder) in single player and multiplayer.
+- Any player can pause a multiplayer song with Plus (or Minus, unless it is
+  set to star power).
+- Lyrics, titles and song.ini text written as Latin-1 (most Rock Band
+  customs and older charts) now show their accents and ¿ ¡ instead of '?'.
+- Plus in the multiplayer lobby, pressed by player two or later, no longer
+  opens Download songs on the song list.
+- Controller hint glyphs and their labels are centred on the button.
+- tools/rb3con_to_ch.py converts Rock Band 3 custom packages (_rb3con) into
+  Clone Hero song folders.
+- Notes are round again, after the classic five-fret gem, in coloured glass:
+  a white base ring, a tapered glass body, a dark groove and a chrome dome
+  (white on hammer-ons). Fret buttons match: chrome rim, glass ring, and a
+  chrome button that rises out of its well on a piston when pressed.
+- Two players: the multiplier ring and the streak sit either side of the
+  strike line, where the eyes are, instead of the top of the pane.
+- Hit ratings (PERFECT, GREAT, GOOD, EARLY/LATE) are smaller, most of all in
+  two-player split-screen.
+- Bigger fret buttons; the board fades into the stage at its far end, and in
+  two-player split-screen it runs to the bottom of the screen, with the
+  multiplier ring and streak large at mid-height beside the rails.
+- A new backdrop for multiplayer songs and results in place of the LED wall:
+  bokeh lights in the album art's colours, over the art itself blurred and
+  dimmed. Each new song moves to the next of three scenes (art with lights,
+  lights alone, art up front) with its own light layout.
+- Faster backdrop: the art is blurred once into a tiny texture and drawn in
+  one pass instead of two dozen full-screen ones, with fewer, smaller lights;
+  songs with album art had lost frames on the console.
+- Multiplayer: the count-in shows the song's opening notes, not notes left
+  frozen from wherever the previous song stopped.
+
 ## 0.4.1 — Mixtape Edition (by Alcalius)
 
 - New look for every menu: J-card paper, highlighter and marker, new fonts
@@ -47,7 +218,7 @@ need a run on a console.
   encore; the encore opens the next venue. Stars earn cash for a shop of
   guitars, jackets and fire columns.
 - Each step of difficulty adds a venue past the stadium with its own boss:
-  Capitã Maré (Medium), Grizzlo (Hard), Zorg Nebula (Expert), and then the
+  Captain Marie (Medium), Grizzlo (Hard), Zorg Nebula (Expert), and then the
   Inferno, where Lived is the final boss.
 
 ### Duels and battles

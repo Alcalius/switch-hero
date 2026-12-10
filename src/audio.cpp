@@ -1,4 +1,5 @@
 #include "audio.hpp"
+#include "background.hpp"
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -496,6 +497,18 @@ struct Synth {
             add(begin + i, out * l * fade, out * r * fade);
         }
     }
+    // A soft glassy mallet: two-operator FM whose brightness falls away fast,
+    // the menus' sound in the Vinyl Edition.
+    void bell(double start, float freq, float gain, float decay, float index = 1.2f, float ratio = 3.5f, float pan = 0) {
+        const size_t begin = size_t(start * SampleRate), length = size_t(decay * 6 * SampleRate);
+        const float l = gain * (1 - std::max(0.0f, pan)), r = gain * (1 + std::min(0.0f, pan));
+        for (size_t i = 0; i < length; ++i) {
+            const float t = float(i) / SampleRate;
+            const float mod = index * std::exp(-t * 22) * std::sin(2 * Pi * freq * ratio * t);
+            const float v = std::sin(2 * Pi * freq * t + mod) * envelope(t, .0015f, decay);
+            add(begin + i, v * l, v * r);
+        }
+    }
     void hiss(double start, double length, float gain, float decay, float cutoff, float sweep = 1) {
         float low = 0, band = 0;
         for (size_t i = size_t(start * SampleRate); i < frames() && i < size_t((start + length) * SampleRate); ++i) {
@@ -512,29 +525,32 @@ struct Synth {
 };
 std::vector<float> buildSfx(Sfx sound) {
     switch (sound) {
-    // Menu sounds are a clean guitar, quiet: a palm-muted tick to move, two
-    // notes up to confirm, two down to go back.
-    case Sfx::Move: { // a muted string, barely there
-        Synth s(.08);
-        s.pluck(0, 659.26f, .2f, .06f, .3f); // E5, damped
+    // Menu sounds are soft glass mallets in F, in key with the menu music: a
+    // short tick to move, a rising fourth to confirm, a falling third to go
+    // back, a quick pop for a switch. Quiet, clean, no noise.
+    case Sfx::Move: { // a tiny tick, a touch of air on top
+        Synth s(.12);
+        s.bell(0, 1396.91f, .1f, .022f, .6f, 2.0f); // F6
+        s.tone(0, .02, 4186.0f, .012f, .006f);
         return std::move(s.data);
     }
-    case Sfx::Select: { // E then B, ringing
+    case Sfx::Select: { // C6 then F6, and a soft octave under them
+        Synth s(.9);
+        s.bell(0, 1046.5f, .2f, .09f, 1.0f, 3.5f, -.2f);
+        s.bell(.05, 1396.91f, .22f, .12f, 1.0f, 3.5f, .2f);
+        s.tone(.05, .3, 698.46f, .05f, .08f);
+        return std::move(s.data);
+    }
+    case Sfx::Back: { // A5 down to F5, darker and shorter
         Synth s(.6);
-        s.pluck(0, 329.63f, .34f, .5f, .45f, -.15f);
-        s.pluck(.055, 493.88f, .3f, .5f, .45f, .15f);
+        s.bell(0, 880.0f, .18f, .06f, .7f, 2.0f, .15f);
+        s.bell(.045, 698.46f, .17f, .08f, .6f, 2.0f, -.15f);
         return std::move(s.data);
     }
-    case Sfx::Back: { // B then E, lower and shorter
-        Synth s(.4);
-        s.pluck(0, 246.94f, .38f, .3f, .35f, .1f);
-        s.pluck(.06, 164.81f, .36f, .32f, .3f, -.1f);
-        return std::move(s.data);
-    }
-    case Sfx::Toggle: { // a harmonic, like touching the twelfth fret
-        Synth s(.25);
-        s.pluck(0, 987.77f, .24f, .22f, .25f);
-        s.tone(0, .2, 987.77f, .05f, .08f);
+    case Sfx::Toggle: { // a quick pop that bends up
+        Synth s(.2);
+        s.tone(0, .09, 880, .16f, .03f, 2.2f);
+        s.bell(.012, 1760.0f, .06f, .03f, .5f, 2.0f);
         return std::move(s.data);
     }
     case Sfx::Count: { // drumstick click
@@ -584,62 +600,290 @@ std::vector<float> buildSfx(Sfx sound) {
     }
 }
 
-// The menus' loop: eight bars of lo-fi clean guitar, bass, brushes and a
-// little tape hiss, written here so the game still ships no audio files.
-// Am7 - Fmaj7 - C - G at 84 BPM, swung eighths. Stored as 16-bit stereo.
+// The menus' loop: sixteen bars of a warm, modern chill groove, written here so
+// the game still ships no audio files. F major at 88 BPM with a light swing:
+// an electric piano (two-operator FM, a tine and a bark that soften), a pad of
+// detuned saws behind it, a round sub bass, soft drums with a kick that ducks
+// the keys, and a bell melody with a dotted echo over the second half, all
+// through a stereo reverb. Clean: no hiss, no crackle. 16-bit stereo.
+namespace menumusic {
+struct Wave { // a sine table, cheaper than std::sin for millions of samples
+    float t[4097];
+    Wave() {
+        for (int i = 0; i <= 4096; ++i)
+            t[i] = std::sin(float(i) / 4096 * 2 * Pi);
+    }
+    float operator()(double phase) const { // phase in cycles
+        const double f = phase - std::floor(phase);
+        const float x = float(f * 4096);
+        const int i = int(x);
+        return t[i] + (t[i + 1] - t[i]) * (x - float(i));
+    }
+};
+float mtof(float m) { return 440.0f * std::pow(2.0f, (m - 69) / 12); }
+struct Comb {
+    std::vector<float> buf;
+    size_t at = 0;
+    float store = 0, feedback, damp;
+    Comb(size_t n, float fb, float d) : buf(n, 0.f), feedback(fb), damp(d) {}
+    float run(float in) {
+        const float out = buf[at];
+        store = out * (1 - damp) + store * damp;
+        buf[at] = in + store * feedback;
+        at = (at + 1) % buf.size();
+        return out;
+    }
+};
+struct Allpass {
+    std::vector<float> buf;
+    size_t at = 0;
+    explicit Allpass(size_t n) : buf(n, 0.f) {}
+    float run(float in) {
+        const float b = buf[at], out = b - in;
+        buf[at] = in + b * .5f;
+        at = (at + 1) % buf.size();
+        return out;
+    }
+};
+} // namespace menumusic
+
 std::vector<int16_t> buildMenuMusic() {
-    const double beat = 60.0 / 84, bar = beat * 4, loop = bar * 8, tail = 2.5;
-    Synth s(loop + tail);
-    s.seed = 777;
+    using namespace menumusic;
+    static const Wave wave;
+    const double bpm = 88, beat = 60.0 / bpm, bar = beat * 4;
+    const int bars = 16;
+    const double loop = bar * bars, tail = 5.0;
+    const size_t total = size_t((loop + tail) * SampleRate), frames = size_t(loop * SampleRate);
+    std::vector<float> L(total, 0.f), R(total, 0.f), send(total, 0.f), duck(total, 1.f);
+    uint32_t seed = 2024;
+    auto noise = [&]() {
+        seed = seed * 1664525u + 1013904223u;
+        return float(int32_t(seed >> 8) & 0xFFFF) / 32768.f - 1.f;
+    };
+    // Swung sixteenths: the second of each pair a touch late.
+    auto at = [&](int b, double beats) {
+        const double q = beats * 4, whole = std::floor(q), part = q - whole;
+        const double swung = (int(whole) % 2 ? whole + .16 : whole) + part;
+        return double(b) * bar + swung / 4 * beat;
+    };
+    auto put = [&](size_t i, float l, float r, float s) {
+        if (i < total)
+            L[i] += l, R[i] += r, send[i] += s;
+    };
     struct Chord {
-        float bass, fifth;
-        float arp[4];
+        float bass;
+        float notes[5];
     };
-    const Chord chords[4] = {
-        {110.00f, 164.81f, {220.00f, 329.63f, 392.00f, 523.25f}}, // Am7
-        {87.31f, 130.81f, {174.61f, 261.63f, 329.63f, 440.00f}},  // Fmaj7
-        {65.41f, 98.00f, {261.63f, 392.00f, 523.25f, 659.26f}},   // C
-        {98.00f, 146.83f, {196.00f, 293.66f, 392.00f, 493.88f}},  // G
-    };
-    static const int pattern[8] = {0, 1, 2, 3, 2, 1, 2, 3};
-    auto at = [&](int b, double beats) { return double(b) * bar + beats * beat; };
-    auto swing = [&](int eighth) { return eighth * .5 + (eighth % 2 ? .08 : 0); };
-    for (int b = 0; b < 8; ++b) {
-        const Chord &c = chords[(b / 2) % 4];
-        // Guitar: the arpeggio, the top note held over every other bar.
-        for (int e = 0; e < 8; ++e) {
-            const float accent = e % 2 ? .07f : .095f;
-            s.pluck(at(b, swing(e)), c.arp[pattern[e]], accent, 1.6f, .38f, e % 2 ? .25f : -.2f);
+    const Chord F{41, {53, 57, 60, 64, 67}}, Dm{38, {50, 53, 57, 60, 64}}, Bb{46, {50, 53, 57, 58, 62}},
+        Csus{36, {55, 58, 60, 62, 65}}, Am{45, {52, 55, 57, 60, 64}}, Gm{43, {53, 57, 58, 62, 65}};
+    const Chord *song[16] = {&F, &Dm, &Bb, &Csus, &F, &Dm, &Bb, &Csus, &Bb, &Am, &Gm, &Csus, &Bb, &Am, &Gm, &Csus};
+
+    // Electric piano: a carrier modulated at its own pitch (the body, bright at
+    // first) and a faint tine an octave and a fifth up, tremolo across the stereo.
+    auto keys = [&](double start, float midi, float vel, double len) {
+        const float f = mtof(midi);
+        const size_t s0 = size_t(start * SampleRate), n = size_t((len + .6) * SampleRate);
+        for (size_t k = 0; k < n; ++k) {
+            const double t = double(k) / SampleRate;
+            const float env = float(std::exp(-t * 1.1) * (1 - std::exp(-t * 300)) * (t > len ? std::exp(-(t - len) * 9) : 1));
+            if (env < 1e-4f && t > .05)
+                break;
+            const float index = float(1.3 * std::exp(-t * 4) + .25) * vel;
+            const float body = wave(f * t + index * wave(f * t) / (2 * Pi));
+            const float tine = wave(f * 3 * t) * float(std::exp(-t * 9)) * .12f;
+            const float trem = .5f + .22f * wave(t * 4.2 + midi * .07);
+            const float v = (body + tine) * env * vel * .2f;
+            put(s0 + k, v * trem, v * (1 - trem), v * .35f);
         }
-        if (b % 2 == 1)
-            s.pluck(at(b, 3.5), c.arp[3] * 2, .035f, 1.8f, .25f, .3f);
-        // Bass: the root on one, the fifth before three, the root on three.
-        s.tone(at(b, 0), beat * 1.6, c.bass, .17f, .55f);
-        s.tone(at(b, 0), beat * 1.6, c.bass * 2, .04f, .3f);
-        s.tone(at(b, 1.5), beat * .6, c.fifth, .09f, .25f);
-        s.tone(at(b, 2), beat * 1.8, c.bass, .15f, .55f);
-        // Drums: a soft kick, a brushed snare on two and four, quiet hats.
-        for (double k : {0.0, 2.0, 2.5})
-            s.tone(at(b, k), .18, 96, k == 2.5 ? .14f : .24f, .09f, .02f);
-        for (double k : {1.0, 3.0})
-            s.hiss(at(b, k), .22, .1f, .07f, 2400, .6f);
-        for (int e = 0; e < 8; ++e)
-            s.hiss(at(b, swing(e)), .05, e % 2 ? .025f : .035f, .018f, 8500);
+    };
+    // Pad: three detuned saws per note, warmed by two one-pole lowpasses.
+    auto pad = [&](double start, double len, const Chord &c) {
+        const size_t s0 = size_t(start * SampleRate), n = size_t((len + 1.2) * SampleRate);
+        for (int v = 1; v < 5; ++v) {
+            const float base = mtof(c.notes[v] + 12);
+            double ph[3] = {.1 * v, .37 * v, .71 * v};
+            const float det[3] = {.9965f, 1.f, 1.0035f};
+            float lp1 = 0, lp2 = 0;
+            const float a = 1 - std::exp(-2 * Pi * 900 / SampleRate);
+            for (size_t k = 0; k < n; ++k) {
+                const double t = double(k) / SampleRate;
+                float saw = 0;
+                for (int j = 0; j < 3; ++j) {
+                    ph[j] += base * det[j] / SampleRate;
+                    ph[j] -= std::floor(ph[j]);
+                    saw += float(ph[j]) * 2 - 1;
+                }
+                lp1 += a * (saw - lp1), lp2 += a * (lp1 - lp2);
+                const float env = float(std::min(1.0, t / .7) * (t > len ? std::exp(-(t - len) * 3.5) : 1));
+                const float o = lp2 * env * .022f;
+                put(s0 + k, o * (v % 2 ? .7f : 1.f), o * (v % 2 ? 1.f : .7f), o * .6f);
+            }
+        }
+    };
+    // Bass: a round sine with a little second harmonic, softly clipped.
+    auto bass = [&](double start, float midi, double len, float vel) {
+        const float f = mtof(midi);
+        const size_t s0 = size_t(start * SampleRate), n = size_t((len + .08) * SampleRate);
+        for (size_t k = 0; k < n; ++k) {
+            const double t = double(k) / SampleRate;
+            const float env = float((1 - std::exp(-t * 250)) * (.75 + .25 * std::exp(-t * 6)) * (t > len ? std::exp(-(t - len) * 40) : 1));
+            const float x = (wave(f * t) + .28f * wave(f * 2 * t) * float(std::exp(-t * 3))) * env * vel;
+            const float o = std::tanh(x * 1.4f) * .12f;
+            put(s0 + k, o, o, 0);
+        }
+    };
+    auto kick = [&](double start, float vel) {
+        const size_t s0 = size_t(start * SampleRate), n = size_t(.45 * SampleRate);
+        double ph = 0;
+        for (size_t k = 0; k < n; ++k) {
+            const double t = double(k) / SampleRate;
+            ph += (46 + 80 * std::exp(-t * 32)) / SampleRate;
+            const float o = (wave(ph) * float(std::exp(-t * 7.5)) + noise() * float(std::exp(-t * 900)) * .3f) * vel * .26f;
+            put(s0 + k, o, o, 0);
+            // The keys and the pad dip under it.
+            if (s0 + k < total)
+                duck[s0 + k] = std::min(duck[s0 + k], float(1 - .3 * std::exp(-t * 7) * vel));
+        }
+    };
+    auto snare = [&](double start, float vel) {
+        const size_t s0 = size_t(start * SampleRate), n = size_t(.35 * SampleRate);
+        float lp = 0;
+        for (size_t k = 0; k < n; ++k) {
+            const double t = double(k) / SampleRate;
+            const float nz = noise();
+            lp += .35f * (nz - lp);
+            const float o = (wave(185 * t) * float(std::exp(-t * 28)) * .5f + (nz - lp) * float(std::exp(-t * 15)) * .55f) * vel * .2f;
+            put(s0 + k, o * .95f, o, o * .9f);
+        }
+    };
+    auto hat = [&](double start, float vel, bool open) {
+        const size_t s0 = size_t(start * SampleRate), n = size_t((open ? .4 : .06) * SampleRate);
+        float lp = 0;
+        for (size_t k = 0; k < n; ++k) {
+            const double t = double(k) / SampleRate;
+            const float nz = noise();
+            lp += .6f * (nz - lp);
+            const float o = (nz - lp) * float(std::exp(-t * (open ? 9 : 70))) * vel * .07f;
+            put(s0 + k, o * .8f, o * 1.1f, o * .3f);
+        }
+    };
+    // Bell: a soft FM mallet, with an echo three sixteenths later.
+    auto bell = [&](double start, float midi, double len, float vel) {
+        const float f = mtof(midi);
+        for (int echo = 0; echo < 3; ++echo) {
+            const double s = start + echo * beat * .75;
+            const float g = vel * std::pow(.38f, float(echo));
+            const size_t s0 = size_t(s * SampleRate), n = size_t((len + 1.4) * SampleRate);
+            const float pan = echo % 2 ? .3f : echo ? .7f : .5f;
+            for (size_t k = 0; k < n; ++k) {
+                const double t = double(k) / SampleRate;
+                const float env = float((1 - std::exp(-t * 500)) * std::exp(-t * 2.2));
+                if (env < 1e-4f && t > .05)
+                    break;
+                const float x = wave(f * t + 1.1 * std::exp(-t * 7) * wave(f * 4 * t) / (2 * Pi)) * env * g * .12f;
+                put(s0 + k, x * (1 - pan) * 1.6f, x * pan * 1.6f, x * .8f);
+            }
+        }
+    };
+
+    for (int b = 0; b < bars; ++b) {
+        const Chord &c = *song[b];
+        const Chord &next = *song[(b + 1) % bars];
+        const bool intro = b < 2, full = b >= 4;
+        pad(at(b, 0), bar, c);
+        // Keys: the chord on one, spread a little like fingers, and a lighter
+        // push on the and of two in the fuller bars.
+        for (int i = 0; i < 5; ++i)
+            keys(at(b, 0) + i * .012, c.notes[i], .8f - i * .05f, beat * 2.2);
+        if (!intro)
+            for (int i = 1; i < 5; ++i)
+                keys(at(b, 2.5) + i * .01, c.notes[i], .5f, beat * 1.2);
+        if (full && b % 2 == 1)
+            for (int i = 2; i < 5; ++i)
+                keys(at(b, 3.75), c.notes[i] + 12, .3f, beat * .4);
+        // Bass, after the intro: root, the octave on the and of two, a walk into the next chord.
+        if (!intro) {
+            bass(at(b, 0), c.bass, beat * 1.4, 1);
+            bass(at(b, 1.75), c.bass + 12, beat * .4, .6f);
+            bass(at(b, 2.5), c.bass + 7, beat * .9, .8f);
+            const float walk = next.bass > c.bass ? next.bass - 1 : next.bass + 2;
+            bass(at(b, 3.5), walk, beat * .45, .7f);
+        }
+        // Drums.
+        for (int s = 0; s < 8; ++s)
+            hat(at(b, s * .5), s % 2 ? .55f : .9f, !intro && s == 7 && b % 2 == 1);
+        if (!intro) {
+            kick(at(b, 0), 1), kick(at(b, 1.75), .7f), kick(at(b, 2.5), .85f);
+            snare(at(b, 1), .9f), snare(at(b, 3), 1);
+            if (b % 4 == 3)
+                snare(at(b, 3.75), .35f);
+            for (double g : {1.25, 2.75})
+                hat(at(b, g), .35f, false);
+        }
     }
-    // Tape hiss under everything.
-    s.hiss(0, loop + tail, .012f, 1e6f, 5200);
+    // The melody over the second half.
+    struct Note {
+        int bar;
+        double beat;
+        float midi;
+        double len;
+    };
+    static const Note melody[] = {
+        {8, .5, 72, .5},  {8, 1, 74, .5},  {8, 1.5, 77, 1}, {8, 3, 74, .5},  {8, 3.5, 72, .5},
+        {9, 0, 72, 1.5},  {9, 2, 69, 1},   {9, 3, 67, 1},
+        {10, .5, 70, .5}, {10, 1, 72, .5}, {10, 1.5, 74, 1}, {10, 3, 72, .5}, {10, 3.5, 70, .5},
+        {11, 0, 69, 2},   {11, 2.5, 67, .5}, {11, 3, 65, 1},
+        {12, .5, 72, .5}, {12, 1, 74, .5}, {12, 1.5, 77, 1}, {12, 3, 79, .5}, {12, 3.5, 77, .5},
+        {13, 0, 76, 1.5}, {13, 2, 72, 1},  {13, 3, 69, 1},
+        {14, .5, 70, .5}, {14, 1, 72, .5}, {14, 1.5, 74, 1}, {14, 3, 72, .5}, {14, 3.5, 70, .5},
+        {15, 0, 70, 1},   {15, 1, 69, 1},  {15, 2, 67, 2},
+    };
+    for (const auto &n : melody)
+        bell(at(n.bar, n.beat), n.midi, n.len * beat, .9f);
+
+    // Keys and pad duck under the kick (the drums and bass are not touched: they
+    // were added without the duck, so apply it as a gentle overall pump instead).
+    for (size_t i = 0; i < total; ++i)
+        L[i] *= .85f + .15f * duck[i], R[i] *= .85f + .15f * duck[i];
+    // Reverb: Freeverb's combs and allpasses, a little wider on the right.
+    {
+        const size_t combs[8] = {1557, 1617, 1491, 1422, 1277, 1356, 1188, 1116};
+        const size_t aps[4] = {556, 441, 341, 225};
+        const float scale = SampleRate / 44100.f;
+        std::vector<Comb> cl, cr;
+        std::vector<Allpass> al, ar;
+        for (size_t c : combs)
+            cl.emplace_back(size_t(float(c) * scale), .84f, .3f), cr.emplace_back(size_t(float(c + 23) * scale), .84f, .3f);
+        for (size_t a : aps)
+            al.emplace_back(size_t(float(a) * scale)), ar.emplace_back(size_t(float(a + 23) * scale));
+        float hp = 0;
+        for (size_t i = 0; i < total; ++i) {
+            hp += .02f * (send[i] - hp);
+            const float in = (send[i] - hp) * .015f; // the low end stays dry
+            float l = 0, r = 0;
+            for (auto &c : cl)
+                l += c.run(in);
+            for (auto &c : cr)
+                r += c.run(in);
+            for (auto &a : al)
+                l = a.run(l);
+            for (auto &a : ar)
+                r = a.run(r);
+            L[i] += l, R[i] += r;
+        }
+    }
     // Wrap the tail into the start so the loop is seamless.
-    const size_t frames = size_t(loop * SampleRate);
-    for (size_t i = frames; i < s.frames(); ++i) {
-        s.data[(i - frames) * 2] += s.data[i * 2];
-        s.data[(i - frames) * 2 + 1] += s.data[i * 2 + 1];
-    }
+    for (size_t i = frames; i < total; ++i)
+        L[i - frames] += L[i], R[i - frames] += R[i];
     float peak = .001f;
-    for (size_t i = 0; i < frames * 2; ++i)
-        peak = std::max(peak, std::abs(s.data[i]));
+    for (size_t i = 0; i < frames; ++i)
+        peak = std::max({peak, std::abs(L[i]), std::abs(R[i])});
     std::vector<int16_t> out(frames * 2);
-    for (size_t i = 0; i < out.size(); ++i)
-        out[i] = int16_t(std::lrint(s.data[i] / peak * .55f * 32767));
+    for (size_t i = 0; i < frames; ++i) {
+        // A soft limit on the way out, then the same level the old loop had.
+        out[i * 2] = int16_t(std::lrint(std::tanh(L[i] / peak * 1.3f) / std::tanh(1.3f) * .55f * 32767));
+        out[i * 2 + 1] = int16_t(std::lrint(std::tanh(R[i] / peak * 1.3f) / std::tanh(1.3f) * .55f * 32767));
+    }
     return out;
 }
 } // namespace
@@ -705,6 +949,7 @@ struct Audio::Engine {
         playing.reserve(8);
         open();
         musicMaker = std::thread([this] {
+            runInBackground(Work::Bulk); // a few seconds of synthesis on a spare core, below everything else
             music = buildMenuMusic();
             musicReady = true;
         });

@@ -50,7 +50,11 @@ struct Item {
     const char *id, *name; // name in English; translated for display
     // Guitar and Jacket are colours (career.guitar / career.jacket); the rest
     // dress the guitarist (career.avatar), Stage switches the fire columns.
-    enum Kind { Guitar, Jacket, Stage, Top, Pants, Shoes, Shape, Finish, Hair, Dye, Head, Glasses, Cut, Board, Notes } kind;
+    enum Kind {
+        Guitar, Jacket, Stage, Top, Pants, Shoes, Shape, Finish, Hair, Dye, Head, Glasses, Cut, Board, Notes,
+        TopStyle, ShoeStyle, Neck, Eyes, Mouth, Beard,
+        PantsStyle, Top2, Pants2, Shoes2, HeadColor, JacketColor
+    } kind;
     int price;
     unsigned color; // 0xRRGGBB where the item has a colour
     int value = 0;  // the style it sets: a shape, finish, hair style, headwear, glasses, jacket cut, highway or palette
@@ -58,6 +62,18 @@ struct Item {
     int rival = -1; // a prize: free once this rival is beaten, never sold
 };
 const std::vector<Item> &shop();
+// A colour row in the shop rather than something to buy: Top, Top2, JacketColor,
+// Pants, Pants2, Shoes, Shoes2, HeadColor and Dye pick from avatar::palette
+// (the hair from avatar::hairTones), free.
+bool isSwatch(const Item &item);
+// Whether a colour row applies to the look as it is (a pattern colour needs a
+// pattern, a hat colour a hat...).
+bool swatchShown(const Career &career, const Item &item);
+// The colour a row shows now, and painting it: `step` moves along the palette.
+unsigned swatchColour(const Career &career, const Item &item);
+void stepSwatch(Career &career, const Item &item, int step);
+// The jacket's colour: the prize jacket worn, or the colour picked for it.
+unsigned jacketColour(const Career &career);
 const Item *findItem(const std::string &id);
 // The shop's sections and the categories in each, in screen order.
 struct ShopCategory {
@@ -88,7 +104,7 @@ struct Career {
     std::map<std::string, int> paid; // stars already paid out, per song folder
     std::set<std::string> owned;     // shop item ids
     std::set<int> beaten;            // rivals beaten in a duel
-    std::string guitar = "guitar-teal", jacket = "jacket-black";
+    std::string guitar = "guitar-teal", jacket; // jacket: a prize jacket's id, or empty for avatar.jacketColor
     bool pyro = false; // fire columns bought and switched on
     avatar::Avatar avatar; // the player's guitarist
     // Careers in save slots keep their own stars (in bandStars) instead of
@@ -148,6 +164,12 @@ double chartWeight(const Track &track);
 // `exact`, when given, receives how many songs have a guitar chart at that difficulty.
 std::vector<Tier> buildSetlists(const std::vector<std::pair<fs::path, std::pair<std::string, std::string>>> &songs,
                                 int difficulty, size_t *exact = nullptr);
+// New songs for a career's setlists: every song whose folder is not in `keep`
+// is swapped for one of `songs` of about the same weight, so each venue keeps
+// its intensity. The Inferno keeps its song; an unbeaten rival's duel moves to
+// the venue's new encore. Returns how many songs changed.
+int reshuffle(std::vector<Tier> &tiers, const std::vector<std::pair<fs::path, std::pair<std::string, std::string>>> &songs,
+              int difficulty, const std::set<std::string> &keep, const std::set<int> &beaten, unsigned seed);
 // A guitar difficulty from a folder's song.ini, or -1.
 int ratingOf(const fs::path &folder);
 // Gives the venues that host a duel (the club, the festival, the stadium and

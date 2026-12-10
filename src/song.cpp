@@ -78,6 +78,37 @@ static void utf8(std::string &s, uint32_t c) {
         s += char(0x80 | (c & 63));
     }
 }
+// Older charting tools (and most Rock Band customs) write accents as Latin-1
+// bytes, which are not valid UTF-8 and would draw as '?'. Text that does not
+// read as UTF-8 is taken as Latin-1 (Windows-1252's printable range) instead.
+static bool validUtf8(const std::string &s) {
+    for (size_t i = 0; i < s.size();) {
+        const uint8_t c = uint8_t(s[i]);
+        const int extra = c < 0x80 ? 0 : (c & 0xE0) == 0xC0 ? 1 : (c & 0xF0) == 0xE0 ? 2 : (c & 0xF8) == 0xF0 ? 3 : -1;
+        if (extra < 0 || (extra == 1 && c < 0xC2) || i + size_t(extra) >= s.size())
+            return false;
+        for (int k = 1; k <= extra; ++k)
+            if ((uint8_t(s[i + size_t(k)]) & 0xC0) != 0x80)
+                return false;
+        i += size_t(extra) + 1;
+    }
+    return true;
+}
+std::string asUtf8(const std::string &s) {
+    if (validUtf8(s))
+        return s;
+    // Windows-1252's 0x80-0x9F punctuation, then Latin-1 for the rest.
+    static const uint16_t cp1252[32] = {0x20AC, 0, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030, 0x0160,
+                                        0x2039, 0x0152, 0, 0x017D, 0, 0, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013,
+                                        0x2014, 0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0, 0x017E, 0x0178};
+    std::string out;
+    for (char ch : s) {
+        const uint8_t c = uint8_t(ch);
+        uint32_t cp = c >= 0x80 && c < 0xA0 ? cp1252[c - 0x80] : c;
+        utf8(out, cp ? cp : '?');
+    }
+    return out;
+}
 static std::string readText(const fs::path &p) {
     auto s = readFile(p);
     if (s.compare(0, 3, "\xef\xbb\xbf") == 0)
@@ -107,7 +138,7 @@ static std::string readText(const fs::path &p) {
         }
         return out;
     }
-    return s;
+    return asUtf8(s);
 }
 static Tick integer(const std::string &s) {
     size_t end;
@@ -495,6 +526,8 @@ static void parseMidi(Song &s, std::map<std::string, RawTrack> &tracks) {
             if (status == 0xff) {
                 auto type = tr.byte();
                 auto text = tr.bytes(tr.vlq());
+                if (type >= 1 && type <= 15)
+                    text = asUtf8(text); // lyrics and names, often Latin-1 in customs
                 if (type == 3)
                     name = trim(text);
                 else if (type >= 1 && type <= 15)
@@ -885,6 +918,12 @@ SongBrief peekSong(const FolderFiles &files) {
     };
     brief.name = meta("name").empty() ? brief.name : meta("name");
     brief.artist = meta("artist");
+    brief.genre = meta("genre"), brief.language = meta("language");
+    try {
+        if (!meta("diff_guitar").empty())
+            brief.intensity = std::stoi(meta("diff_guitar"));
+    } catch (...) {
+    }
     if (!midi && (meta("name").empty() || brief.artist.empty())) {
         // No usable ini: read just the chart's [Song] block, not its notes.
         std::ifstream f(chart);

@@ -12,11 +12,21 @@ namespace fret {
 struct LibraryEntry {
     fs::path folder;
     std::string name, artist, error;
+    std::string genre;    // as song.ini names it, or empty
+    std::string language; // "es", "en", "pt" or "other": song.ini's when it says, else guessed
+    int intensity = -1;   // song.ini's diff_guitar, 0..6, or -1 when it does not say
     // The folder's file names when it was read. A song whose files are
     // unchanged reuses its title and artist rather than opening song.ini again.
     uint64_t signature = 0;
 };
 bool operator==(const LibraryEntry &a, const LibraryEntry &b);
+
+// The language a song is sung in, from what song.ini declares or else a guess
+// from its title, artist and genre: "es", "en", "pt" or "other".
+std::string guessLanguage(const std::string &name, const std::string &artist, const std::string &genre,
+                          const std::string &declared);
+// A genre as the filters group it: lower case, trimmed, a few spellings merged.
+std::string genreKey(const std::string &genre);
 
 // A fingerprint of a folder's file names, in any order and any case.
 uint64_t folderSignature(const FolderFiles &files);

@@ -1,6 +1,10 @@
+#include "chibi.hpp"
+#include <fstream>
+#include <iterator>
 #include "game.hpp"
 #include "lang.hpp"
 #include "library.hpp"
+#include "career.hpp"
 #include "scores.hpp"
 #include <algorithm>
 #include <fstream>
@@ -33,6 +37,38 @@ int main(int argc, char **argv) {
         check(sortKey("The Band") == "band" && sortKey("  <color=#f00>Zebra</color> ") == "zebra" &&
                   sortKey("Theory") == "theory",
               "sort keys drop tags, case and a leading the");
+        check(guessLanguage("Zodiaco", "Moderatto", "", "") == "es" && guessLanguage("Gat\xc3\xba" "bela (ft. Maldy)", "Karol G", "", "") == "es" &&
+                  guessLanguage("De Que Me Sirve La Vida", "Camila", "", "") == "es" &&
+                  guessLanguage("Shout at the Devil", "M\xc3\xb6tley Cr\xc3\xbc" "e", "Metal", "") == "en" &&
+                  guessLanguage("Through the Fire and Flames", "DragonForce", "", "") == "en" &&
+                  guessLanguage("Cosa Nuestra", "Somebody", "Latin", "") == "es" && guessLanguage("x", "y", "", "Portuguese") == "pt" &&
+                  guessLanguage("Amor Del Bueno", "Reyli Barba", "", "") == "es",
+              "song languages");
+        {
+            // New setlists: unplayed songs swap for unused ones of about the same weight.
+            const fs::path lib = fs::temp_directory_path() / "switch-hero-reshuffle";
+            fs::remove_all(lib);
+            std::vector<std::pair<fs::path, std::pair<std::string, std::string>>> pool;
+            for (int i = 0; i < 6; ++i) {
+                fs::create_directories(lib / ("new" + std::to_string(i)));
+                std::ofstream(lib / ("new" + std::to_string(i)) / "song.ini") << "[song]\ndiff_guitar = " << i << "\n";
+                pool.push_back({lib / ("new" + std::to_string(i)), {"New " + std::to_string(i), "x"}});
+            }
+            career::Tier t;
+            t.venue = 0;
+            t.songs = {{"kept", "Kept", "a", 210}, {"old", "Old", "a", 650}};
+            std::vector<career::Tier> tiers = {t};
+            const int changed = career::reshuffle(tiers, pool, 2, {"kept"}, {}, 7);
+            bool keptStays = false, swapped = false;
+            for (const auto &g : tiers[0].songs)
+                keptStays = keptStays || g.folder == "kept", swapped = swapped || g.folder.rfind("new", 0) == 0;
+            check(changed == 1 && keptStays && swapped && tiers[0].songs.size() == 2 &&
+                      tiers[0].songs[0].rating <= tiers[0].songs[1].rating,
+                  "reshuffle keeps played songs and swaps the rest");
+            fs::remove_all(lib);
+        }
+        check(genreKey(" Hard Rock ") == "rock" && genreKey("Reggaetón") == "reggaeton" && genreKey("Nu-Metal") == "metal" && genreKey("") == "",
+              "genre keys");
         check(jumpLetter(sortKey("the Offspring")) == 'O' && jumpLetter("3 doors") == '#' && jumpLetter("") == '#',
               "jump letters");
         {
@@ -207,6 +243,9 @@ int main(int argc, char **argv) {
             check(cleanSyllable("well=", join) == "well-" && join, "an equals sign shows a hyphen");
             check(cleanSyllable("+", join).empty(), "a slide shows nothing");
             check(cleanSyllable("<color=#f00>red</color>", join) == "red", "rich text tags are dropped");
+            check(asUtf8("\xbfpa-") == "\xc2\xbfpa-" && asUtf8("qu\xe9") == "qu\xc3\xa9",
+                  "Latin-1 lyrics (Rock Band customs) become UTF-8");
+            check(asUtf8("qu\xc3\xa9 \xe2\x80\x99") == "qu\xc3\xa9 \xe2\x80\x99", "UTF-8 is left alone");
             const fs::path dir = root / "lyrics-test";
             fs::remove_all(dir);
             fs::create_directories(dir);
@@ -697,6 +736,22 @@ int main(int argc, char **argv) {
         stars.update(.49, 0, false);
         stars.update(.5, 6, false);
         near(stars.power, .25, "completed star phrase awards power");
+        {
+            // The baked chibi guitarist: the pack reads back and paints a figure.
+            std::ifstream in(std::string(SWITCH_HERO_SOURCE_DIR) + "/assets/chibi.bin", std::ios::binary);
+            const std::vector<uint8_t> bytes{std::istreambuf_iterator<char>(in), {}};
+            fret::chibi::Pack pack;
+            check(fret::chibi::decode(bytes, pack), "assets/chibi.bin decodes");
+            check(fret::chibi::decode(fret::chibi::encode(pack), pack), "the chibi pack round-trips");
+            std::vector<uint32_t> img(size_t(pack.w) * size_t(pack.h));
+            fret::avatar::Avatar look;
+            look.headwear = 2, look.glasses = 1;
+            fret::chibi::compose(pack, look, {}, 3, img.data());
+            size_t solid = 0;
+            for (uint32_t px : img)
+                solid += (px >> 24) == 255;
+            check(solid > img.size() / 10, "the chibi composes a whole figure");
+        }
         std::cout << checks << " core checks passed\n";
         return 0;
     } catch (const std::exception &e) {

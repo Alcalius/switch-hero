@@ -12,11 +12,17 @@
 // two-bone IK on the pick, the neck, the mic or a drum, and the elbows follow.
 #include "stage.hpp"
 #include "look.hpp"
+#include "chibi.hpp"
+#include "background.hpp"
 #include <algorithm>
 #include <cctype>
 #include <array>
+#include <chrono>
+#include <future>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -121,6 +127,10 @@ std::vector<Tri> tris;      // sorted each frame
 std::vector<SDL_Vertex> vbuf;
 std::vector<int> ibuf;
 bool emissive = false;      // while true, colours are used as they are
+// Pulled toward the camera in the sort only, for pieces laid flat on another
+// surface (the shirt down an open jacket): sorting by their own depth alone,
+// the big face under them can win on some frames and flicker through.
+float decalBias = 0;
 
 // One triangle in world space with per-vertex normals; back faces are culled.
 void tri(V3 a, V3 b, V3 c, V3 na, V3 nb, V3 nc, V3 base) {
@@ -142,7 +152,7 @@ void tri(V3 a, V3 b, V3 c, V3 na, V3 nb, V3 nc, V3 base) {
                                 : shadeVertex(base, norm(ns[i]), ws[i]);
         t.v[i].tex_coord = {0, 0};
     }
-    t.depth = std::max({va.z, vb.z, vc.z}) * .5f + (va.z + vb.z + vc.z) / 6;
+    t.depth = std::max({va.z, vb.z, vc.z}) * .5f + (va.z + vb.z + vc.z) / 6 - decalBias;
     tris.push_back(t);
 }
 void flatTri(V3 a, V3 b, V3 c, V3 n, V3 base) { tri(a, b, c, n, n, n, base); }
@@ -288,6 +298,122 @@ const VenueLook venueLooks[13] = {
     {{255, 176, 90, 255}, {245, 80, 180, 255}, {80, 120, 255, 255}, {60, 200, 190, 255}, 2, 5, 1, .8f, 1},    // quickplay club
 };
 const VenueLook *vl = &venueLooks[12];
+
+// The venues as baked dioramas (tools/chibi_bake --venue): one picture per camera
+// shot, and where the drum riser and the lamps are so the live parts line up.
+struct Backdrop {
+    std::string name;
+    float riser = 0;
+    std::vector<V3> lamps;
+};
+std::vector<Backdrop> backdrops; // by venue look index, 0..12; empty when the art is missing
+const Backdrop *backdrop = nullptr; // this frame's, or null to build the stage from polygons
+int backdropShot = 0;
+float backdropZoom = 1, backdropDx = 0, backdropDy = 0;
+void loadBackdrops() {
+    static bool tried = false;
+    if (tried)
+        return;
+    tried = true;
+    const auto bytes = assetBytes("venues/venues.txt");
+    std::istringstream in(std::string(bytes.begin(), bytes.end()));
+    std::string line;
+    while (std::getline(in, line)) {
+        if (line.empty() || line[0] == '#')
+            continue;
+        std::istringstream l(line);
+        int id = -1, n = 0;
+        Backdrop b;
+        l >> id >> b.name >> b.riser >> n;
+        for (int i = 0; i < n && l; ++i) {
+            V3 p;
+            l >> p.x >> p.y >> p.z;
+            b.lamps.push_back(p);
+        }
+        if (!l || id < 0 || id > 12)
+            continue;
+        if (backdrops.size() <= size_t(id))
+            backdrops.resize(size_t(id) + 1);
+        backdrops[size_t(id)] = b;
+    }
+}
+// The cameras the venues were baked from: placeCamera's shots at the middle of their drift.
+const V3 bakedFrom[6] = {{.5f, 3.f, 6.7f}, {-1.2f, 3.1f, 6.5f}, {1.2f, 3.1f, 6.5f}, {0, 3.7f, 6.2f}, {-.4f, .8f, 5.3f}, {2.0f, 1.35f, 2.6f}};
+const V3 bakedTo[6] = {{0, 1.f, -1.4f}, {.2f, 1.f, -1.4f}, {-.2f, 1.f, -1.4f}, {0, .9f, -1.4f}, {0, 1.95f, -1.2f}, {2.3f, 1.0f, -.1f}};
+// A venue's pictures, decoded on worker threads so changing venue never stalls
+// a frame: the last venue stays on screen until the new one is ready, then the
+// new one fades in over it.
+struct BackdropSet {
+    const Backdrop *meta = nullptr;
+    std::array<std::future<Image>, 6> pending;
+    std::array<SDL_Texture *, 6> tex{};
+    std::array<bool, 6> done{};
+    Uint32 shownAt = 0; // when its first picture went up, for the fade
+    void release() {
+        for (auto &t : tex)
+            if (t)
+                SDL_DestroyTexture(t), t = nullptr;
+        meta = nullptr, done = {}, shownAt = 0;
+    }
+};
+BackdropSet bdNow, bdLast;
+std::vector<std::future<Image>> bdOrphans; // decodes still running for a venue already left
+void pollBackdrop(BackdropSet &b) {
+    for (size_t i = 0; i < b.pending.size(); ++i)
+        if (b.pending[i].valid() && b.pending[i].wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+            b.tex[i] = uploadArtwork(b.pending[i].get());
+            b.done[i] = true;
+            if (b.tex[i] && !b.shownAt)
+                b.shownAt = SDL_GetTicks();
+        }
+}
+void chooseBackdrop(int look) {
+    loadBackdrops();
+    backdrop = nullptr;
+    bdOrphans.erase(std::remove_if(bdOrphans.begin(), bdOrphans.end(),
+                                   [](std::future<Image> &f) { return f.wait_for(std::chrono::seconds(0)) == std::future_status::ready; }),
+                    bdOrphans.end());
+    if (look < 0 || size_t(look) >= backdrops.size() || backdrops[size_t(look)].name.empty())
+        return;
+    const Backdrop &b = backdrops[size_t(look)];
+    if (bdNow.meta != &b) {
+        // A new venue: the old one becomes the fallback (if it got on screen),
+        // and this one's pictures start decoding, the main shot first.
+        if (bdNow.shownAt) {
+            for (auto &f : bdLast.pending)
+                if (f.valid())
+                    bdOrphans.push_back(std::move(f));
+            bdLast.release();
+            std::swap(bdLast, bdNow);
+        }
+        for (auto &f : bdNow.pending)
+            if (f.valid())
+                bdOrphans.push_back(std::move(f));
+        bdNow.release();
+        bdNow.meta = &b;
+        const std::string name = b.name;
+        auto decode = [name](int i) {
+            return std::async(std::launch::async, [name, i] {
+                fret::runInBackground(); // on a spare core, below the main thread
+                const auto bytes = assetBytes("venues/" + name + "-" + std::to_string(i) + ".jpg");
+                return decodeImage(std::string(bytes.begin(), bytes.end()), 2048);
+            });
+        };
+        for (int i : {0, 5, 1, 2, 3, 4})
+            bdNow.pending[size_t(i)] = decode(i);
+    }
+    pollBackdrop(bdNow);
+    pollBackdrop(bdLast);
+    backdrop = &b;
+}
+// The picture for a shot: this venue's when it is ready, else the last venue's.
+SDL_Texture *backdropTexture(const BackdropSet &set, int shot) {
+    if (shot < 0 || shot > 5)
+        return nullptr;
+    if (set.tex[size_t(shot)])
+        return set.tex[size_t(shot)];
+    return set.done[size_t(shot)] || shot == 0 ? nullptr : set.tex[0]; // a shot still decoding: hold the main one
+}
 V3 hexColor(unsigned c) { return {((c >> 16) & 255) / 255.f, ((c >> 8) & 255) / 255.f, (c & 255) / 255.f}; }
 V3 guitarFinish{.12f, .62f, .6f}, jacketColour{.1f, .1f, .11f};
 bool pyroOn = false;
@@ -299,6 +425,158 @@ V3 rivalSpot{-2.05f, 0, .5f};
 int outcome = 0; // after a duel: 1 the player won, -1 the rival won
 V3 rivalColour{1, 1, 1};
 float rivalHurt = 0, rivalStrike = 0;
+
+// The player's own guitarist is the baked chibi figure (see chibi.hpp): its
+// frames are composed the first time each is shown with a new look, then kept.
+struct ChibiFigure {
+    bool tried = false, ok = false;
+    chibi::Pack pack;
+    std::string key;
+    std::vector<SDL_Texture *> frames;
+    std::vector<SDL_Rect> rects; // where each frame's texture sits in the full frame
+    std::vector<uint32_t> scratch;
+    int failed = 0; // frames to wait before trying to make a frame again
+} chibiFig;
+chibi::Colours chibiColours;
+avatar::Avatar chibiLook; // the career guitarist, or the house guitarist without one
+struct ChibiShot {
+    bool on = false;
+    float x = 0, y = 0, scale = 1;
+    int frame = 0;
+    float depth = 0;
+} chibiShot;
+
+// The band and the rivals: baked chibi frames, one picture per frame
+// (assets/cast/<id>-NN.png: a 12-frame loop, then a cheer and a sulk).
+struct CastLook {
+    std::string id;
+    int w = 0, h = 0;
+    float footX = 0, footY = 0, worldPerPx = 0, kickX = 0, kickY = 0;
+};
+std::vector<CastLook> castLooks;
+bool castTried = false;
+const CastLook *castLook(const std::string &id) {
+    if (!castTried) {
+        castTried = true;
+        const auto bytes = assetBytes("cast/cast.txt");
+        std::istringstream in(std::string(bytes.begin(), bytes.end()));
+        CastLook c;
+        while (in >> c.id >> c.w >> c.h >> c.footX >> c.footY >> c.worldPerPx >> c.kickX >> c.kickY)
+            castLooks.push_back(c);
+    }
+    for (const auto &c : castLooks)
+        if (c.id == id)
+            return &c;
+    return nullptr;
+}
+// Sprites wait here and are drawn back to front after the stage's triangles.
+struct Shot {
+    float depth;
+    std::string picture; // empty: the player's chibi
+    float x, y, w, h;
+    SDL_Color mod;
+};
+std::vector<Shot> shots;
+SDL_Color stageTint{255, 255, 255, 255};
+struct {
+    bool on = false;
+    float x = 0, y = 0, radius = 0;
+} kickFace; // where Bento's kick drum landed, for the band's name
+constexpr float FigureHeight = 2.05f; // stage units, crown to sole, for every chibi
+int loopFrame(double beat) { return int(std::floor((beat / 2 - std::floor(beat / 2)) * 12)) % 12; }
+// Places a cast member standing at root; false when they have no frames (the
+// low-poly figure is drawn instead).
+bool placeCast(const std::string &id, V3 root, int frame, SDL_Color mod = {255, 255, 255, 255}, float dx = 0) {
+    const CastLook *c = castLook(id);
+    if (!c)
+        return false;
+    const V3 v = cam.view(root);
+    if (v.z <= .3f)
+        return true;
+    const SDL_FPoint q = cam.screen(v);
+    const float sc = cam.focal / v.z * FigureHeight / 3.2f * c->worldPerPx;
+    char name[64];
+    std::snprintf(name, sizeof name, "cast/%s-%02d.png", id.c_str(), frame);
+    auto m = [&](Uint8 a, Uint8 b) { return Uint8(a * b / 255); };
+    shots.push_back({v.z, name, q.x - c->footX * sc + dx, q.y - c->footY * sc, c->w * sc, c->h * sc,
+                     {m(mod.r, stageTint.r), m(mod.g, stageTint.g), m(mod.b, stageTint.b), 255}});
+    if (id == "bento")
+        kickFace = {true, q.x + (c->kickX - c->footX) * sc, q.y + (c->kickY - c->footY) * sc, .52f / c->worldPerPx * sc};
+    return true;
+}
+bool chibiReady() {
+    if (!chibiFig.tried) {
+        chibiFig.tried = true;
+        chibiFig.ok = chibi::decode(assetBytes("chibi.bin"), chibiFig.pack);
+        if (!chibiFig.ok)
+            SDL_Log("Switch Hero: assets/chibi.bin missing or unreadable; using the low-poly guitarist");
+    }
+    return chibiFig.ok;
+}
+// One frame of the player's figure, composed when first shown with a look.
+// Each frame is a fresh texture cut to the figure's bounds (the console's
+// renderer is happiest uploading whole textures from surfaces), and every
+// frame of an old look is thrown away when the look changes.
+SDL_Texture *chibiFrame(int f, SDL_Rect *where) {
+    auto &c = chibiFig;
+    char colours[32];
+    std::snprintf(colours, sizeof colours, " %06x %06x", chibiColours.guitar & 0xffffff, chibiColours.jacket & 0xffffff);
+    const std::string key = avatar::serialize(chibiLook) + colours;
+    if (c.frames.empty()) {
+        c.frames.assign(size_t(c.pack.frames), nullptr);
+        c.rects.assign(size_t(c.pack.frames), SDL_Rect{});
+        c.scratch.resize(size_t(c.pack.w) * size_t(c.pack.h));
+    }
+    if (key != c.key) {
+        for (auto *&t : c.frames)
+            if (t)
+                SDL_DestroyTexture(t), t = nullptr;
+        c.key = key, c.failed = 0;
+    }
+    f = std::clamp(f, 0, c.pack.frames - 1);
+    if (c.failed > 0)
+        --c.failed; // after a failed upload, wait a second before trying again
+    SDL_Texture *&t = c.frames[size_t(f)];
+    if (!t && !c.failed) {
+        chibi::compose(c.pack, chibiLook, chibiColours, f, c.scratch.data());
+        int x0 = c.pack.w, y0 = c.pack.h, x1 = -1, y1 = -1;
+        for (int y = 0; y < c.pack.h; ++y)
+            for (int x = 0; x < c.pack.w; ++x)
+                if (c.scratch[size_t(y) * size_t(c.pack.w) + size_t(x)] >> 24)
+                    x0 = std::min(x0, x), y0 = std::min(y0, y), x1 = std::max(x1, x), y1 = std::max(y1, y);
+        if (x1 < 0)
+            x0 = y0 = 0, x1 = y1 = 0;
+        SDL_Rect &r = c.rects[size_t(f)];
+        r = {x0, y0, x1 - x0 + 1, y1 - y0 + 1};
+        SDL_Surface *surface = SDL_CreateRGBSurfaceWithFormatFrom(&c.scratch[size_t(y0) * size_t(c.pack.w) + size_t(x0)], r.w, r.h, 32,
+                                                                  c.pack.w * 4, SDL_PIXELFORMAT_RGBA32);
+        t = surface ? SDL_CreateTextureFromSurface(renderer, surface) : nullptr;
+        SDL_FreeSurface(surface);
+        if (!t) {
+            c.failed = 60;
+            SDL_Log("Switch Hero: no texture for the chibi frame %d (%dx%d): %s", f, r.w, r.h, SDL_GetError());
+        } else if (r.w <= 1)
+            SDL_Log("Switch Hero: chibi frame %d came out empty", f);
+        if (t) {
+            SDL_SetTextureBlendMode(t, SDL_BLENDMODE_BLEND);
+            SDL_SetTextureScaleMode(t, SDL_ScaleModeLinear);
+        }
+    }
+    if (!t) {
+        // Never blink out: show the nearest frame that is ready.
+        int ready = -1;
+        for (int d = 1; d < c.pack.frames && ready < 0; ++d)
+            for (int g : {f - d, f + d})
+                if (ready < 0 && g >= 0 && g < c.pack.frames && c.frames[size_t(g)])
+                    ready = g;
+        if (ready < 0)
+            return nullptr;
+        f = ready;
+    }
+    if (where)
+        *where = c.rects[size_t(f)];
+    return c.frames[size_t(f)];
+}
 
 // ------------------------------------------------------------ people
 struct Style {
@@ -342,7 +620,12 @@ void legs(const Rig &k, const Style &s) {
         const float t = s.woman ? .84f : 1;
         cylinder(hip, knee, .09f * t, .075f * t, s.pants);
         cylinder(knee, ankle, .072f * t, .058f * t, s.pants);
-        box(foot + V3{0, .055f, .04f}, frameFrom({0, 1, 0}, k.body.f), .06f, .055f, .12f, s.shoes);
+        // The shoe sits mostly forward of the ankle, heel just behind it, with
+        // a lower toe cap, so it reads as a foot rather than a block centred
+        // under the leg.
+        const Frame shoe = frameFrom({0, 1, 0}, k.body.f);
+        box(shoe.at(foot, 0, .055f, .045f), shoe, .062f, .055f, .1f, s.shoes);
+        box(shoe.at(foot, 0, .035f, .17f), shoe, .058f, .035f, .04f, s.shoes * .85f);
     }
 }
 void trunk(const Rig &k, const Style &s) {
@@ -364,9 +647,12 @@ void trunk(const Rig &k, const Style &s) {
         const Section &p = parts[i];
         const V3 a = k.pelvis + k.body.u * p.u0, b = k.pelvis + k.body.u * p.u1;
         frustum(a, b, k.body.f, p.w0, p.d0, p.w1, p.d1, s.jacketOn ? s.jacket : s.top);
-        if (s.jacketOn)
+        if (s.jacketOn) {
+            decalBias = .06f; // always over the jacket front it lies on
             frustum(a + k.body.f * (p.d0 + .008f), b + k.body.f * (p.d1 + .008f), k.body.f, p.w0 * .42f, .004f, p.w1 * .42f,
                     .004f, s.top);
+            decalBias = 0;
+        }
     }
     cylinder(k.neck - k.body.u * .04f, k.headC - k.head.u * .06f, s.woman ? .04f : .05f, s.woman ? .036f : .045f, s.skin, 6);
 }
@@ -607,7 +893,9 @@ const Style bentoS{{.6f, .42f, .32f}, {.85f, .82f, .76f}, {.85f, .82f, .76f}, {.
 float bangOf(const Show &s, float amount) { return amount * std::pow(1 - s.ph, 3.0f); }
 
 void singer(const Show &s) {
-    const V3 root = {-2.35f, 0, .15f};
+    const V3 root = {-2.05f, 0, .25f};
+    if (placeCast("nina", root, s.failed ? 0 : loopFrame(s.beat), s.failed ? SDL_Color{150, 150, 160, 255} : SDL_Color{255, 255, 255, 255}))
+        return;
     const float nod = s.failed ? .45f : .05f + bangOf(s, .3f * s.energy);
     Rig k = rig(root, .3f, s.failed ? .2f : .05f, .04f * std::sin(float(s.beat) * Pi), s.failed ? .1f : .03f + .05f * s.energy * (1 - s.ph),
                 nod, .17f);
@@ -645,6 +933,29 @@ void guitarist(const Show &in) {
         hop = h < .5f ? std::sin(Pi * h * 2) * .28f : 0;
     }
     const V3 root = {2.3f, hop, -.1f};
+    if (chibiReady()) {
+        // The chibi stands in the guitarist's spot, sized to the old figure.
+        const V3 v = cam.view(root);
+        if (closeupOn) {
+            // The shop and the creator: a fixed portrait on the right.
+            const auto &pk = chibiFig.pack;
+            chibiShot.on = true;
+            chibiShot.x = 975, chibiShot.y = 592 - hop * 120;
+            chibiShot.scale = 450 * pk.worldPerPx / 3.2f;
+            chibiShot.frame = loopFrame(s.beat);
+            chibiShot.depth = 0; // in front of everything
+        } else if (v.z > .3f) {
+            const SDL_FPoint q = cam.screen(v);
+            const auto &pk = chibiFig.pack;
+            constexpr float Height = 2.05f; // stage units, crown to sole
+            chibiShot.on = true;
+            chibiShot.x = q.x, chibiShot.y = q.y;
+            chibiShot.scale = cam.focal / v.z * Height / 3.2f * pk.worldPerPx;
+            chibiShot.frame = outcome > 0 ? 12 : outcome < 0 ? 13 : s.failed ? 0 : loopFrame(s.beat);
+            chibiShot.depth = v.z;
+        }
+        return;
+    }
     const float nod = s.failed ? .5f : .06f + bangOf(s, .45f * s.energy) - .35f * s.miss;
     Rig k = rig(root, -.32f, s.failed ? .25f : .08f + bangOf(s, .12f * s.energy) - .2f * s.miss, 0,
                 s.failed ? .12f : .04f + .07f * s.energy * (1 - s.ph) + (s.power ? .06f : 0), nod, s.power ? .26f : .2f);
@@ -688,7 +999,9 @@ void guitarist(const Show &in) {
 }
 
 void bassist(const Show &s) {
-    const V3 root = {-3.9f, 0, -2.7f};
+    const V3 root = {-4.5f, 0, -2.5f};
+    if (placeCast("luna", root, s.failed ? 0 : loopFrame(s.beat + .5), s.failed ? SDL_Color{150, 150, 160, 255} : SDL_Color{255, 255, 255, 255}))
+        return;
     const float sway = std::sin(float(s.beat) * Pi * .5f);
     Rig k = rig(root, .45f, s.failed ? .2f : .04f + bangOf(s, .06f * s.energy), .05f * sway,
                 s.failed ? .08f : .03f + .05f * s.energy * (1 - s.ph), s.failed ? .4f : .04f + bangOf(s, .22f * s.energy),
@@ -716,6 +1029,13 @@ void rivalFigure(const Show &in) {
     // A step closer than the singer: this is their show too. Against a whole
     // band they come further downstage, clear of the bassist behind them.
     const V3 root = rivalSpot + V3{0, cheer, 0};
+    {
+        static const char *ids[] = {"rubi", "viktor", "mk77", "lived", "marie", "grizzlo", "zorg"};
+        const int frame = outcome > 0 ? 13 : outcome < 0 ? 12 : loopFrame(s.beat + .25);
+        const float shake = std::sin(float(s.time) * 70) * 10 * rivalHurt;
+        if (rivalOn >= 0 && rivalOn < 7 && placeCast(ids[rivalOn], root, frame, {255, 255, 255, 255}, shake))
+            return;
+    }
     const float bang = s.failed ? 0 : bangOf(s, .35f);
     const float lean = .06f + (rivalOn == 1 ? bangOf(s, .15f) : 0) - .25f * rivalHurt;
     Rig k = rig(root, .32f, lean, rivalOn == 0 ? .05f * std::sin(float(s.beat) * Pi * .5f) : 0,
@@ -765,7 +1085,7 @@ void rivalFigure(const Show &in) {
         cylinder(k.head.at(k.headC, .06f, .11f, 0), k.head.at(k.headC, .08f, .28f, 0), .008f, .006f, st.jacket, 4, false);
         sphere(k.head.at(k.headC, .08f, .29f, 0), .02f, rivalColour, 6, 4);
         neck = .7f;
-    } else if (rivalOn == 4) { // Capitã Maré: tricorn hat, eye patch, a navy coat with gold buttons
+    } else if (rivalOn == 4) { // Captain Marie: tricorn hat, eye patch, a navy coat with gold buttons
         const V3 navy = {.08f, .12f, .3f}, gold = {.9f, .7f, .2f};
         st = {{.78f, .58f, .44f}, {.92f, .9f, .85f}, navy, {.2f, .14f, .1f}, {.1f, .07f, .05f}, {.15f, .08f, .05f}, 1, true};
         legs(k, st);
@@ -958,6 +1278,8 @@ void rivalFigure(const Show &in) {
 
 void drummer(const Show &s) {
     const V3 seat = {0, .5f, -4.15f};
+    if (placeCast("bento", {0, backdrop ? backdrop->riser : 0.f, -4.15f}, s.failed ? 0 : loopFrame(s.beat), s.failed ? SDL_Color{150, 150, 160, 255} : SDL_Color{255, 255, 255, 255}))
+        return;
     const Frame fr; // facing the audience
     const int beatNo = int(std::floor(s.beat));
     const float ph2 = frac(s.beat * 2);
@@ -1231,7 +1553,81 @@ void fireColumns(const Show &s) {
     }
 }
 
+// The crowd as toy fans seen from behind (assets/fans, baked by chibi_bake --fans).
+// The pit fills up as the career climbs: a handful of friends in the garage, a
+// packed house at the stadium and beyond.
+struct FanPic {
+    float w = 0, h = 0, footX = 0, footY = 0;
+};
+FanPic fanPics[8][3];
+bool fansLoaded() {
+    static int state = -1;
+    if (state < 0) {
+        state = 0;
+        const auto bytes = assetBytes("fans/fans.txt");
+        std::istringstream in(std::string(bytes.begin(), bytes.end()));
+        std::string line;
+        int got = 0;
+        while (std::getline(in, line)) {
+            if (line.empty() || line[0] == '#')
+                continue;
+            std::istringstream l(line);
+            int k = -1, p = -1;
+            FanPic f;
+            l >> k >> p >> f.w >> f.h >> f.footX >> f.footY;
+            if (l && k >= 0 && k < 8 && p >= 0 && p < 3)
+                fanPics[k][p] = f, ++got;
+        }
+        state = got == 24 && assetImage("fans/fan0-0.png") ? 1 : 0;
+    }
+    return state == 1;
+}
+int crowdSize() {
+    static const int sizes[13] = {5, 9, 13, 17, 21, 26, 31, 36, 36, 38, 38, 41, 22};
+    return sizes[std::clamp(int(vl - venueLooks), 0, 12)];
+}
+void fanCrowd(const Show &s, SDL_Color key, float level) {
+    struct Row {
+        float height, bottom, dim;
+        int most;
+    };
+    // Back to front; the untrimmed fan frame is 340 high with the feet at 270.6.
+    static const Row rows[3] = {{112, 700, .42f, 18}, {150, 745, .55f, 14}, {215, 840, .75f, 9}};
+    int left = crowdSize();
+    int count[3] = {};
+    for (int r = 2; r >= 0 && left > 0; --r)
+        count[r] = std::min(left, rows[r].most), left -= count[r];
+    const float bar = std::floor(float(s.beat) / 4);
+    for (int r = 0; r < 3; ++r) {
+        const Row &row = rows[r];
+        const int n = count[r];
+        if (!n)
+            continue;
+        const float scale = row.height / 340.f;
+        // A few people stand in a loose group in the middle; a full row spans the screen.
+        const float span = W * std::min(1.f, .35f + .65f * n / float(row.most)), x0 = (W - span) / 2, step = span / n;
+        const float k = row.dim * std::min(1.2f, .75f + .3f * level);
+        const SDL_Color mod = {Uint8(std::clamp(k * (205 + .2f * key.r), 0.f, 255.f)), Uint8(std::clamp(k * (205 + .2f * key.g), 0.f, 255.f)),
+                               Uint8(std::clamp(k * (205 + .2f * key.b), 0.f, 255.f)), 255};
+        for (int i = 0; i < n; ++i) {
+            const uint32_t id = uint32_t(r * 100 + i);
+            const int who = int(hash01(id * 3 + 1) * 8) % 8;
+            const float x = x0 + (i + .5f) * step + (hash01(id * 5) - .5f) * step * .5f;
+            const bool up = !s.failed && hash01(id * 7 + uint32_t(bar) * 131) < s.energy * 1.15f - .1f;
+            const int pose = up ? 1 + int(hash01(id * 13) * 2) % 2 : 0;
+            const float bob = (s.failed ? 0 : std::pow(1 - frac(s.beat + hash01(id * 11) * .2), 3.0f) * 9 * s.energy) * scale / .63f;
+            const float feet = row.bottom - (340 - 270.6f) * scale + (hash01(id * 17) - .5f) * 12 * scale - bob;
+            const FanPic &f = fanPics[who][pose];
+            picture("fans/fan" + std::to_string(who) + "-" + std::to_string(pose) + ".png", x - f.footX * scale, feet - f.footY * scale,
+                    f.w * scale, f.h * scale, mod);
+        }
+    }
+}
 void crowd(const Show &s, SDL_Color key, float level) {
+#ifndef __SWITCH__
+    if (std::getenv("SWITCH_HERO_NOCROWD"))
+        return;
+#endif
     for (int row = 0; row < 2; ++row) {
         const int count = std::max(2, int((row ? 15 : 19) * (.3f + .7f * vl->crowd)));
         const float baseY = row ? 708.f : 652.f, r = row ? 24.f : 17.f;
@@ -1288,6 +1684,26 @@ void placeCamera(const Show &s) {
         from = {1.2f - u * 1.4f, 3.0f, 6.7f}, to = {0, 1.0f, -1.4f};
     }
     const float push = s.power ? smooth(float(s.time - mem.powerStart) / 1.5f) : 0;
+    if (backdrop) {
+        // A baked venue holds its camera still; the drift becomes a slow push in,
+        // and star power's push and shake move the picture and the stage together.
+        const float shake = ease(s.time - mem.powerStart, .5) * 14;
+        backdropShot = closeupOn ? 5 : shot;
+        if (closeupOn && bdNow.done[5] && !bdNow.tex[5])
+            backdropShot = -1; // this venue has no close-up picture
+        else if (!bdNow.tex[size_t(backdropShot)] && bdNow.tex[0] && !closeupOn)
+            backdropShot = 0; // that angle is still decoding
+        if (backdropShot >= 0) {
+            backdropZoom = closeupOn ? 1.03f + .02f * std::sin(float(s.time) * .4f) : 1 + .05f * u + .1f * push;
+            backdropDx = std::sin(float(s.time) * 61) * shake, backdropDy = std::sin(float(s.time) * 47) * shake;
+            cam.look(bakedFrom[backdropShot], bakedTo[backdropShot]);
+            const float cx = backdropShot == 5 ? 900.f : 640.f, cy = backdropShot == 5 ? 330.f : 300.f;
+            cam.focal = 772 * backdropZoom, cam.cx = cx + backdropDx, cam.cy = cy + backdropDy;
+            return;
+        }
+        backdrop = nullptr; // no close-up picture for this venue: build it instead
+    }
+    cam.focal = 772;
     from = from + (to - from) * (.14f * push);
     const float shake = ease(s.time - mem.powerStart, .5) * .06f;
     from = from + V3{std::sin(float(s.time) * 61) * shake, std::sin(float(s.time) * 47) * shake, 0};
@@ -1355,6 +1771,17 @@ void draw(const Cues &input) {
 
     vl = &venueLooks[c.venue >= 0 && c.venue < 12 ? c.venue : 12];
     guitarFinish = hexColor(c.guitarColor), jacketColour = hexColor(c.jacketColor), pyroOn = c.pyro;
+    chibiShot.on = false;
+    shots.clear();
+    kickFace.on = false;
+    chibiColours.guitar = c.guitarColor, chibiColours.jacket = c.jacketColor;
+    if (c.custom)
+        chibiLook = c.avatar;
+    else {
+        // The house guitarist: long dark hair, shades, the red tee and black vest.
+        chibiLook = avatar::Avatar{};
+        chibiLook.glasses = 1;
+    }
     customOn = c.custom, playerLook = c.avatar, closeupOn = c.closeup, bandOnDrum = c.bandName;
     rivalOn = c.rival >= 0 && c.rival <= 6 ? c.rival : -1;
     rivalColour = hexColor(c.rivalColor);
@@ -1372,7 +1799,13 @@ void draw(const Cues &input) {
         const float t = .5f + .5f * std::sin(float(c.beat) * Pi / 16);
         key = mix(vl->keyA, vl->keyB, t), fill = mix(vl->fillA, vl->fillB, t);
     }
+    chooseBackdrop(c.closeup ? 7 : c.venue >= 0 && c.venue < 12 ? c.venue : 12);
     placeCamera(s);
+    {
+        // A touch of the stage's key light on the chibis.
+        auto tint = [&](float k) { return Uint8(std::clamp(int(255 * (.82f + .18f * std::min(k * 1.15f, 1.2f))), 0, 255)); };
+        stageTint = {tint(key.r / 255.f), tint(key.g / 255.f), tint(key.b / 255.f), 255};
+    }
     const float pulse = .85f + .15f * std::pow(1 - s.ph, 2.0f) * s.energy;
     lit.keyDir = norm({-.45f, .8f, .55f});
     lit.fillDir = norm({.6f, .25f, .7f});
@@ -1382,14 +1815,34 @@ void draw(const Cues &input) {
     lit.ambient = {.1f, .1f, .13f};
 
     rect(0, 0, W, H, rgb(5, 5, 8));
-    stageSet(s, key);
+    if (backdrop) {
+        // The baked room, scaled about the camera's centre as it pushes in.
+        const float ox = (backdropShot == 5 ? 900.f : 640.f), oy = (backdropShot == 5 ? 330.f : 300.f);
+        const float k = backdropZoom;
+        const SDL_Color dim = c.failed ? rgb(110, 110, 125) : rgb(255, 255, 255);
+        const float x = ox - ox * k + backdropDx, y = oy - oy * k + backdropDy;
+        SDL_Texture *now = bdNow.tex[size_t(backdropShot)];
+        const float fade = now ? std::min(1.f, float(SDL_GetTicks() - bdNow.shownAt) / 300.f) : 0.f;
+        if (fade < 1)
+            if (SDL_Texture *last = backdropTexture(bdLast, backdropShot))
+                texture(last, x, y, W * k, H * k, dim);
+        if (now) {
+            SDL_Color m = dim;
+            m.a = Uint8(255 * fade);
+            texture(now, x, y, W * k, H * k, m);
+        }
+        lampCount = int(std::min(backdrop->lamps.size(), lampPos.size()));
+        for (int i = 0; i < lampCount; ++i)
+            lampPos[size_t(i)] = backdrop->lamps[size_t(i)];
+    } else
+        stageSet(s, key);
     flushTris();
     // Light pools and shadows on the floor, under everyone.
     const bool wholeBand = rivalOn < 0 || c.bandDuel;
     rivalSpot = c.bandDuel ? V3{-1.35f, 0, .85f} : V3{-2.05f, 0, .5f};
     const std::vector<V3> standing = !wholeBand ? std::vector<V3>{{-2.05f, 0, .5f}, {2.3f, 0, -.1f}}
-                                   : rivalOn >= 0 ? std::vector<V3>{rivalSpot, {2.3f, 0, -.1f}, {-3.9f, 0, -2.7f}}
-                                                  : std::vector<V3>{{-2.35f, 0, .15f}, {2.3f, 0, -.1f}, {-3.9f, 0, -2.7f}};
+                                   : rivalOn >= 0 ? std::vector<V3>{rivalSpot, {2.3f, 0, -.1f}, {-4.5f, 0, -2.5f}}
+                                                  : std::vector<V3>{{-2.05f, 0, .25f}, {2.3f, 0, -.1f}, {-4.5f, 0, -2.5f}};
     for (V3 p : standing) {
         const V3 v = cam.view(p);
         if (v.z > .3f) {
@@ -1415,23 +1868,54 @@ void draw(const Cues &input) {
         guitarist(s);
     }
     flushTris();
-    if (!bandOnDrum.empty() && (rivalOn < 0 || c.bandDuel)) {
-        // The band's name painted on the kick drum's front head.
-        const V3 v = cam.view({0, .8f, -4.15f + .62f + .21f});
-        if (v.z > .3f) {
-            const SDL_FPoint q = cam.screen(v);
-            look::Style st;
-            st.face = look::Face::Stencil, st.align = look::Align::Center;
-            st.size = std::clamp(cam.focal * .1f / v.z, 8.0f, 60.0f);
-            st.top = st.bottom = {35, 32, 28, 255};
-            std::string name = bandOnDrum;
-            for (auto &ch : name)
-                ch = char(std::toupper(static_cast<unsigned char>(ch)));
-            st.maxWidth = cam.focal * .46f / v.z;
-            text(q.x, q.y - st.size * .6f, name, st);
+    beams(s, key, level);
+    // The chibis, back to front: the player's own figure among the cast.
+    if (chibiShot.on)
+        shots.push_back({chibiShot.depth, "", 0, 0, 0, 0, stageTint});
+    std::stable_sort(shots.begin(), shots.end(), [](const Shot &a, const Shot &b) { return a.depth > b.depth; });
+    for (const Shot &sh : shots) {
+        if (!sh.picture.empty()) {
+            picture(sh.picture, sh.x, sh.y, sh.w, sh.h, sh.mod);
+            if (sh.picture.rfind("cast/bento", 0) == 0 && kickFace.on && !bandOnDrum.empty() && (rivalOn < 0 || c.bandDuel)) {
+                // The band's name painted on the kick drum's front head.
+                look::Style st;
+                st.face = look::Face::Stencil, st.align = look::Align::Center;
+                st.size = std::clamp(kickFace.radius * .36f, 8.0f, 60.0f);
+                st.top = st.bottom = {35, 32, 28, 255};
+                std::string name = bandOnDrum;
+                for (auto &ch : name)
+                    ch = char(std::toupper(static_cast<unsigned char>(ch)));
+                st.maxWidth = kickFace.radius * 1.5f;
+                text(kickFace.x, kickFace.y - st.size * .6f, name, st);
+            }
+        } else {
+            SDL_Rect r{};
+            if (SDL_Texture *t = chibiFrame(chibiShot.frame, &r)) {
+                const auto &pk = chibiFig.pack;
+                const float sc = chibiShot.scale;
+                texture(t, chibiShot.x + (r.x - pk.footX) * sc, chibiShot.y + (r.y - pk.footY) * sc, r.w * sc, r.h * sc, sh.mod);
+            }
         }
     }
-    beams(s, key, level);
+    if (!kickFace.on) {
+    if (!bandOnDrum.empty() && (rivalOn < 0 || c.bandDuel)) {
+            // The band's name painted on the kick drum's front head.
+            const V3 v = cam.view({0, .8f, -4.15f + .62f + .21f});
+            if (v.z > .3f) {
+                const SDL_FPoint q = cam.screen(v);
+                look::Style st;
+                st.face = look::Face::Stencil, st.align = look::Align::Center;
+                st.size = std::clamp(cam.focal * .1f / v.z, 8.0f, 60.0f);
+                st.top = st.bottom = {35, 32, 28, 255};
+                std::string name = bandOnDrum;
+                for (auto &ch : name)
+                    ch = char(std::toupper(static_cast<unsigned char>(ch)));
+                st.maxWidth = cam.focal * .46f / v.z;
+                text(q.x, q.y - st.size * .6f, name, st);
+            }
+        }
+    }
+
     if (s.miss > 0) {
         const V3 v = cam.view({2.3f, 1.7f, -.1f});
         if (v.z > .3f) {
@@ -1454,6 +1938,20 @@ void draw(const Cues &input) {
     }
     sparks(s);
     fireColumns(s);
-    crowd(s, key, level);
+    if (!closeupOn && c.crowd) // the shop and the guitarist creator show only the player
+        fansLoaded() ? fanCrowd(s, key, level) : crowd(s, key, level);
+#ifndef __SWITCH__
+    if (const char *only = std::getenv("SWITCH_HERO_STAGESHOT")) {
+        // Desktop checks: the stage alone, before any board is drawn over it.
+        static int n = 0;
+        if (++n > 90) {
+            look::flush();
+            SDL_Surface *shot = SDL_CreateRGBSurfaceWithFormat(0, 1280, 720, 32, SDL_PIXELFORMAT_ARGB8888);
+            SDL_RenderReadPixels(renderer, nullptr, SDL_PIXELFORMAT_ARGB8888, shot->pixels, shot->pitch);
+            SDL_SaveBMP(shot, only);
+            std::exit(0);
+        }
+    }
+#endif
 }
 } // namespace fret::stage

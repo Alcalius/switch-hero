@@ -28,7 +28,7 @@ const std::vector<Rival> &rivals() {
         {"Lived", "the devil of eighties metal, spelled backwards", "Shout all you want, mortals. Nobody leaves my show.",
          .93, 0xff3a14},
         // The bosses past the stadium, one per step of difficulty.
-        {"Capitã Maré", "the pirate queen of the harbour", "Every crew I ever played against is still at the bottom of the bay.",
+        {"Captain Marie", "the pirate queen of the harbour", "Every crew I ever played against is still at the bottom of the bay.",
          .915, 0x1ec8aa},
         {"Grizzlo", "the yeti who headlines the glacier", "GRRRAAAH! (He means: your solos are lukewarm.)", .92, 0x9adcff},
         {"Zorg Nebula", "the three-eyed shredder from another galaxy", "On my planet, this tempo is a lullaby, Earthling.",

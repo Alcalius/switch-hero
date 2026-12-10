@@ -1,5 +1,5 @@
-SWITCH HERO 0.4.1 - MIXTAPE EDITION
-===================================
+SWITCH HERO 0.5.0 - VINYL EDITION (BY ALCALIUS)
+===============================================
 
 You need a Switch that runs homebrew (Atmosphere + the Homebrew Menu).
 

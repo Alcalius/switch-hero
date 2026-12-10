@@ -85,6 +85,8 @@ struct Song {
 };
 std::string lower(std::string s);
 std::string trim(std::string s);
+// Text that is not valid UTF-8 read as Windows-1252/Latin-1, returned as UTF-8.
+std::string asUtf8(const std::string &s);
 // A chart's section label as a player reads it: "section verse_1a" and Rock
 // Band's "prc_verse_1a" both become "Verse 1a".
 std::string prettySection(std::string raw);
@@ -96,6 +98,8 @@ Song loadSong(const fs::path &folder);
 // hundreds of songs and the list needs nothing else to draw.
 struct SongBrief {
     std::string name, artist, error;
+    std::string genre, language; // as song.ini gives them, often empty
+    int intensity = -1;          // song.ini's diff_guitar (0..6), or -1
 };
 // The regular files directly inside a folder, from one directory listing.
 // Listing a folder on the console's SD card costs milliseconds, and a song

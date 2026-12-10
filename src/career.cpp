@@ -54,42 +54,58 @@ const std::vector<Venue> &venues() {
 const std::vector<Item> &shop() {
     static const std::vector<Item> items = {
         // Clothes
-        {"top-red", "Red Tee", Item::Top, 0, 0x9e2429},
-        {"top-black", "Black Tee", Item::Top, 150, 0x1e1e22},
-        {"top-white", "White Tee", Item::Top, 150, 0xe6e2d6},
-        {"top-green", "Green Tee", Item::Top, 200, 0x3f7a4a},
-        {"top-yellow", "Yellow Band Tee", Item::Top, 250, 0xe0b830},
-        {"top-flannel", "Blue Flannel", Item::Top, 300, 0x3c5a8c},
-        {"jacket-black", "Black Leather", Item::Jacket, 0, 0x1a1a1c},
-        {"jacket-denim", "Denim", Item::Jacket, 350, 0x3c5a8c},
-        {"jacket-red", "Red Varsity", Item::Jacket, 750, 0x9a1e24},
-        {"jacket-white", "White Studs", Item::Jacket, 1000, 0xdcdcde},
-        {"jacket-silver", "Silver Glam", Item::Jacket, 2200, 0xa8acb8, 0, 40},
+        {"topstyle-tee", "Tee", Item::TopStyle, 0, 0, 0},
+        {"topstyle-hoodie", "Hoodie", Item::TopStyle, 350, 0, 1},
+        {"topstyle-stripes", "Striped tee", Item::TopStyle, 300, 0, 2},
+        {"topstyle-tank", "Tank top", Item::TopStyle, 250, 0, 3},
+        {"topstyle-flannel", "Flannel", Item::TopStyle, 400, 0, 4},
+        {"topstyle-baseball", "Baseball tee", Item::TopStyle, 300, 0, 5},
+        {"topstyle-jersey", "Jersey", Item::TopStyle, 450, 0, 6},
+        {"color-top", "Color", Item::Top, 0, 0, 0},
+        {"color-top2", "Pattern color", Item::Top2, 0, 0, 0},
+        {"color-jacket", "Color", Item::JacketColor, 0, 0, 0},
         {"jacket-leopard", "Leopard Gold", Item::Jacket, 0, 0xc8902a, 0, 0, 1},
         {"cut-vest", "Sleeveless cut", Item::Cut, 0, 0, 0},
         {"cut-sleeves", "With sleeves", Item::Cut, 300, 0, 1},
         {"cut-none", "No jacket", Item::Cut, 0, 0, 2},
-        {"pants-blue", "Blue Jeans", Item::Pants, 0, 0x33425f},
-        {"pants-black", "Black Jeans", Item::Pants, 200, 0x1e1e22},
-        {"pants-khaki", "Khaki", Item::Pants, 250, 0xa08c64},
-        {"pants-red", "Red Pants", Item::Pants, 400, 0x8a1e22},
-        {"pants-white", "White Jeans", Item::Pants, 400, 0xe6e2d6},
-        {"shoes-black", "Black Boots", Item::Shoes, 0, 0x1f1a17},
-        {"shoes-white", "White Sneakers", Item::Shoes, 200, 0xefefe8},
-        {"shoes-brown", "Brown Boots", Item::Shoes, 300, 0x5a3a22},
-        {"shoes-red", "Red Boots", Item::Shoes, 450, 0x9a1e24},
+        {"cut-studs", "Studded leather", Item::Cut, 650, 0, 3},
+        {"pantsstyle-jeans", "Jeans", Item::PantsStyle, 0, 0, 0},
+        {"pantsstyle-shorts", "Shorts", Item::PantsStyle, 200, 0, 1},
+        {"pantsstyle-ripped", "Ripped jeans", Item::PantsStyle, 350, 0, 2},
+        {"pantsstyle-track", "Track pants", Item::PantsStyle, 300, 0, 3},
+        {"pantsstyle-skirt", "Skirt", Item::PantsStyle, 300, 0, 4},
+        {"color-pants", "Color", Item::Pants, 0, 0, 0},
+        {"color-pants2", "Stripe color", Item::Pants2, 0, 0, 0},
+        {"shoestyle-sneakers", "Sneakers", Item::ShoeStyle, 0, 0, 0},
+        {"shoestyle-hightops", "High-tops", Item::ShoeStyle, 250, 0, 1},
+        {"shoestyle-boots", "Boots", Item::ShoeStyle, 300, 0, 2},
+        {"shoestyle-cowboy", "Cowboy boots", Item::ShoeStyle, 600, 0, 3},
+        {"shoestyle-platforms", "Platforms", Item::ShoeStyle, 900, 0, 4, 30},
+        {"color-shoes", "Color", Item::Shoes, 0, 0, 0},
+        {"color-shoes2", "Sole color", Item::Shoes2, 0, 0, 0},
         // Guitars
         {"shape-offset", "Offset", Item::Shape, 0, 0, 0},
         {"shape-single", "Single-Cut", Item::Shape, 800, 0, 1},
         {"shape-double", "Double-Cut", Item::Shape, 800, 0, 2},
         {"shape-arrow", "Arrow", Item::Shape, 1400, 0, 3},
         {"shape-star", "Star", Item::Shape, 2000, 0, 4, 100},
+        {"shape-flyingv", "Flying V", Item::Shape, 1200, 0, 5},
+        {"shape-devil", "Devil Horns", Item::Shape, 1000, 0, 6},
+        {"shape-acoustic", "Acoustic", Item::Shape, 900, 0, 7},
+        {"shape-bass", "Bass", Item::Shape, 1100, 0, 8},
         {"finish-solid", "Solid", Item::Finish, 0, 0, 0},
         {"finish-twotone", "Two-Tone", Item::Finish, 500, 0, 1},
         {"finish-sunburst", "Sunburst", Item::Finish, 700, 0, 2},
         {"finish-stripes", "Racing Stripes", Item::Finish, 900, 0, 3},
         {"finish-checker", "Checkerboard", Item::Finish, 1100, 0, 4},
         {"finish-flames", "Flames", Item::Finish, 1800, 0, 5, 60},
+        {"finish-wood", "Wood", Item::Finish, 600, 0, 6},
+        {"finish-glitter", "Glitter", Item::Finish, 1300, 0, 7, 30},
+        {"finish-gradient", "Gradient", Item::Finish, 800, 0, 8},
+        {"finish-pearl", "Pearl", Item::Finish, 1000, 0, 9},
+        {"finish-tiedye", "Tie-Dye", Item::Finish, 900, 0, 10},
+        {"finish-stickers", "Stickers", Item::Finish, 700, 0, 11},
+        {"finish-chrome", "Chrome", Item::Finish, 2400, 0, 12, 90},
         {"guitar-teal", "Teal", Item::Guitar, 0, 0x1f9e99},
         {"guitar-sunburst", "Sunburst", Item::Guitar, 400, 0xc8641e},
         {"guitar-black", "Matte Black", Item::Guitar, 650, 0x1a1a1e},
@@ -108,17 +124,13 @@ const std::vector<Item> &shop() {
         {"hair-bun", "Bun", Item::Hair, 150, 0, 6},
         {"hair-buzz", "Buzz cut", Item::Hair, 150, 0, 7},
         {"hair-bald", "Bald", Item::Hair, 150, 0, 8},
-        {"dye-black", "Black", Item::Dye, 100, 0x1d1a18, 0},
-        {"dye-brown", "Brown", Item::Dye, 100, 0x5b3a22, 1},
-        {"dye-blonde", "Blonde", Item::Dye, 100, 0xd8b46a, 2},
-        {"dye-platinum", "Platinum", Item::Dye, 100, 0xe6e2d6, 3},
-        {"dye-violet", "Violet", Item::Dye, 100, 0x7a4cc2, 4},
-        {"dye-red", "Red", Item::Dye, 100, 0xc8322b, 5},
+        {"color-hair", "Color", Item::Dye, 0, 0, 0},
         {"head-none", "Nothing on top", Item::Head, 0, 0, 0},
-        {"head-beanie", "Black Beanie", Item::Head, 300, 0x1a1a1c, 1},
-        {"head-cap", "Red Cap", Item::Head, 450, 0xc8322b, 2},
-        {"head-bandana", "Paisley Bandana", Item::Head, 350, 0x3d5a8c, 4},
+        {"head-beanie", "Beanie", Item::Head, 300, 0x1a1a1c, 1},
+        {"head-cap", "Cap", Item::Head, 450, 0xc8322b, 2},
+        {"head-bandana", "Bandana", Item::Head, 350, 0x3d5a8c, 4},
         {"head-cowboy", "Cowboy Hat", Item::Head, 900, 0x6b4a2e, 3},
+        {"color-hat", "Color", Item::HeadColor, 0, 0, 0},
         {"head-pirate", "Pirate Bandana", Item::Head, 0, 0x8a1e22, 4, 0, 4},
         {"head-glacier", "Glacier Beanie", Item::Head, 0, 0xe6eef4, 1, 0, 5},
         {"glasses-none", "No glasses", Item::Glasses, 0, 0, 0},
@@ -126,10 +138,30 @@ const std::vector<Item> &shop() {
         {"glasses-round", "Round Glasses", Item::Glasses, 400, 0x5a3a22, 2},
         {"glasses-star", "Star Shades", Item::Glasses, 2400, 0xffd23f, 3, 120},
         {"glasses-visor", "MK-77 Visor", Item::Glasses, 0, 0xd2283c, 4, 0, 2},
+        {"neck-none", "Nothing", Item::Neck, 0, 0, 0},
+        {"neck-headphones", "Headphones", Item::Neck, 400, 0x23201c, 1},
+        {"neck-chain", "Silver Chain", Item::Neck, 500, 0xd8dce2, 2},
+        {"neck-scarf", "Scarf", Item::Neck, 300, 0xc8322b, 3},
+        {"neck-star", "Gold Star", Item::Neck, 1500, 0xf0c04a, 4, 80},
+        // The face: free to change, like in the creator.
+        {"eyes-happy", "Happy", Item::Eyes, 0, 0, 0},
+        {"eyes-open", "Wide open", Item::Eyes, 0, 0, 1},
+        {"eyes-smug", "Smug", Item::Eyes, 0, 0, 2},
+        {"eyes-wink", "Wink", Item::Eyes, 0, 0, 3},
+        {"eyes-stars", "Starry", Item::Eyes, 0, 0, 4},
+        {"mouth-smile", "Smile", Item::Mouth, 0, 0, 0},
+        {"mouth-grin", "Grin", Item::Mouth, 0, 0, 1},
+        {"mouth-shout", "Shout", Item::Mouth, 0, 0, 2},
+        {"mouth-smirk", "Smirk", Item::Mouth, 0, 0, 3},
+        {"mouth-tongue", "Tongue out", Item::Mouth, 0, 0, 4},
+        {"beard-none", "Clean shaven", Item::Beard, 0, 0, 0},
+        {"beard-moustache", "Moustache", Item::Beard, 0, 0, 1},
+        {"beard-goatee", "Goatee", Item::Beard, 0, 0, 2},
+        {"beard-full", "Full beard", Item::Beard, 0, 0, 3},
         // Stage
         {"stage-pyro", "Fire Columns", Item::Stage, 3000, 0xff8a1a, 0, 80},
         // Highways (Options > Customize uses only the ones bought in a career)
-        {"board-0", "GRIP TAPE", Item::Board, 0, 0x3e424e, 0},
+        {"board-0", "NEON STAGE", Item::Board, 0, 0x3e424e, 0},
         {"board-1", "ROSEWOOD", Item::Board, 300, 0x5c3a24, 1},
         {"board-2", "SYNTHWAVE", Item::Board, 500, 0xff46d2, 2, 10},
         {"board-3", "PASTEL DREAM", Item::Board, 500, 0xe2d4ee, 3, 10},
@@ -171,9 +203,11 @@ const std::vector<Item> &shop() {
 }
 const std::vector<ShopSection> &shopSections() {
     static const std::vector<ShopSection> sections = {
-        {"CLOTHES", {{"TOP", {Item::Top}}, {"JACKET", {Item::Jacket, Item::Cut}}, {"PANTS", {Item::Pants}}, {"SHOES", {Item::Shoes}}}},
+        {"CLOTHES", {{"TOP", {Item::TopStyle, Item::Top, Item::Top2}}, {"JACKET", {Item::Cut, Item::JacketColor, Item::Jacket}},
+                     {"PANTS", {Item::PantsStyle, Item::Pants, Item::Pants2}}, {"SHOES", {Item::ShoeStyle, Item::Shoes, Item::Shoes2}}}},
         {"GUITARS", {{"SHAPE", {Item::Shape}}, {"FINISH", {Item::Finish}}, {"COLOR", {Item::Guitar}}}},
-        {"ACCESSORIES", {{"HAIR", {Item::Hair}}, {"DYE", {Item::Dye}}, {"HEAD", {Item::Head}}, {"GLASSES", {Item::Glasses}}}},
+        {"ACCESSORIES", {{"HAIR", {Item::Hair, Item::Dye}}, {"HEAD", {Item::Head, Item::HeadColor}}, {"GLASSES", {Item::Glasses}}, {"NECK", {Item::Neck}}}},
+        {"FACE", {{"EYES", {Item::Eyes}}, {"MOUTH", {Item::Mouth}}, {"BEARD", {Item::Beard}}}},
         {"STAGE", {{"STAGE", {Item::Stage}}, {"HIGHWAY", {Item::Board}}, {"NOTES", {Item::Notes}}}},
     };
     return sections;
@@ -184,16 +218,28 @@ bool wearing(const Career &c, const Item &i) {
     case Item::Guitar: return c.guitar == i.id;
     case Item::Jacket: return c.jacket == i.id;
     case Item::Stage: return c.pyro && c.owns(i.id);
-    case Item::Top: return a.top == i.color;
-    case Item::Pants: return a.pants == i.color;
-    case Item::Shoes: return a.shoes == i.color;
+    case Item::Top:
+    case Item::Pants:
+    case Item::Shoes:
+    case Item::Dye:
+    case Item::Top2:
+    case Item::Pants2:
+    case Item::Shoes2:
+    case Item::HeadColor:
+    case Item::JacketColor: return false; // colour rows
+    case Item::PantsStyle: return a.pantsStyle == i.value;
     case Item::Shape: return a.shape == i.value;
     case Item::Finish: return a.finish == i.value;
     case Item::Hair: return a.hair == i.value;
-    case Item::Dye: return a.hairColor == i.value;
-    case Item::Head: return a.headwear == i.value && (i.value == 0 || a.headColor == i.color);
+    case Item::Head: return a.headwear == i.value && (i.rival < 0 || a.headColor == i.color);
     case Item::Glasses: return a.glasses == i.value;
     case Item::Cut: return a.jacketStyle == i.value;
+    case Item::TopStyle: return a.topStyle == i.value;
+    case Item::ShoeStyle: return a.shoeStyle == i.value;
+    case Item::Neck: return a.neck == i.value;
+    case Item::Eyes: return a.eyes == i.value;
+    case Item::Mouth: return a.mouth == i.value;
+    case Item::Beard: return a.beard == i.value;
     case Item::Board:
     case Item::Notes: return false;
     }
@@ -202,21 +248,111 @@ bool wearing(const Career &c, const Item &i) {
 void wear(Career &c, avatar::Avatar &a, const Item &i) {
     switch (i.kind) {
     case Item::Guitar: c.guitar = i.id; break;
-    case Item::Jacket: c.jacket = i.id; break;
+    case Item::Jacket: c.jacket = c.jacket == i.id ? std::string() : i.id; break; // a prize jacket on, or off again
     case Item::Stage: c.pyro = !c.pyro; break;
-    case Item::Top: a.top = i.color; break;
-    case Item::Pants: a.pants = i.color; break;
-    case Item::Shoes: a.shoes = i.color; break;
+    case Item::Top:
+    case Item::Pants:
+    case Item::Shoes:
+    case Item::Dye:
+    case Item::Top2:
+    case Item::Pants2:
+    case Item::Shoes2:
+    case Item::HeadColor:
+    case Item::JacketColor: break; // colour rows: stepSwatch paints them
+    case Item::PantsStyle: a.pantsStyle = i.value; break;
     case Item::Shape: a.shape = i.value; break;
     case Item::Finish: a.finish = i.value; break;
     case Item::Hair: a.hair = i.value; break;
-    case Item::Dye: a.hairColor = i.value; break;
-    case Item::Head: a.headwear = i.value, a.headColor = i.color; break;
+    case Item::Head:
+        // A prize hat comes in its own colour; a bought one keeps the colour picked for it.
+        if (i.rival >= 0 || a.headwear == 0)
+            a.headColor = i.color;
+        a.headwear = i.value;
+        break;
     case Item::Glasses: a.glasses = i.value; break;
     case Item::Cut: a.jacketStyle = i.value; break;
+    case Item::TopStyle: a.topStyle = i.value; break;
+    case Item::ShoeStyle: a.shoeStyle = i.value; break;
+    case Item::Neck: a.neck = i.value; break;
+    case Item::Eyes: a.eyes = i.value; break;
+    case Item::Mouth: a.mouth = i.value; break;
+    case Item::Beard: a.beard = i.value; break;
     case Item::Board:
     case Item::Notes: break;
     }
+}
+bool isSwatch(const Item &i) {
+    switch (i.kind) {
+    case Item::Top:
+    case Item::Top2:
+    case Item::JacketColor:
+    case Item::Pants:
+    case Item::Pants2:
+    case Item::Shoes:
+    case Item::Shoes2:
+    case Item::HeadColor:
+    case Item::Dye: return true;
+    default: return false;
+    }
+}
+bool swatchShown(const Career &c, const Item &i) {
+    const auto &a = c.avatar;
+    switch (i.kind) {
+    case Item::Top2: return avatar::topHasPattern(a.topStyle);
+    case Item::Pants2: return a.pantsStyle == 3;
+    case Item::HeadColor: return a.headwear > 0;
+    case Item::JacketColor: return a.jacketStyle != 2 && c.jacket.empty();
+    case Item::Dye: return a.hair != 8;
+    default: return true;
+    }
+}
+namespace {
+unsigned *swatchTarget(Career &c, const Item &i) {
+    auto &a = c.avatar;
+    switch (i.kind) {
+    case Item::Top: return &a.top;
+    case Item::Top2: return &a.top2;
+    case Item::JacketColor: return &a.jacketColor;
+    case Item::Pants: return &a.pants;
+    case Item::Pants2: return &a.pants2;
+    case Item::Shoes: return &a.shoes;
+    case Item::Shoes2: return &a.shoes2;
+    case Item::HeadColor: return &a.headColor;
+    default: return nullptr;
+    }
+}
+int nearestIn(const unsigned *list, int n, unsigned colour) {
+    int best = 0;
+    long bestD = 1L << 40;
+    for (int k = 0; k < n; ++k) {
+        const long dr = long(list[k] >> 16 & 255) - long(colour >> 16 & 255), dg = long(list[k] >> 8 & 255) - long(colour >> 8 & 255),
+                   db = long(list[k] & 255) - long(colour & 255);
+        if (dr * dr + dg * dg + db * db < bestD)
+            bestD = dr * dr + dg * dg + db * db, best = k;
+    }
+    return best;
+}
+} // namespace
+unsigned swatchColour(const Career &c, const Item &i) {
+    if (i.kind == Item::Dye)
+        return avatar::hairTones[std::clamp(c.avatar.hairColor, 0, avatar::HairColors - 1)];
+    unsigned *t = swatchTarget(const_cast<Career &>(c), i);
+    return t ? *t : 0;
+}
+void stepSwatch(Career &c, const Item &i, int step) {
+    if (i.kind == Item::Dye) {
+        c.avatar.hairColor = (c.avatar.hairColor + avatar::HairColors + step) % avatar::HairColors;
+        return;
+    }
+    if (unsigned *t = swatchTarget(c, i)) {
+        const int at = nearestIn(avatar::palette, avatar::PaletteSize, *t);
+        *t = avatar::palette[(at + avatar::PaletteSize + step) % avatar::PaletteSize];
+    }
+}
+unsigned jacketColour(const Career &c) {
+    if (const Item *i = findItem(c.jacket))
+        return i->color;
+    return c.avatar.jacketColor;
 }
 const std::vector<Achievement> &achievementList() {
     static const std::vector<Achievement> list = {
@@ -246,7 +382,7 @@ const char *storyNote(int venue) {
         "Metropolis Arena. Your name in lights, your face on the big screens. Don't look at the screens.",
         "Legends Stadium sold out in four minutes. MK-77 has calculated your odds. Prove the machine wrong.",
         "There's a door under the stadium that was never on the map. It's warm in there. Something is laughing.",
-        "A stage bolted to a cargo barge. Capitã Maré runs the harbour. The bay is listening from its boats.",
+        "A stage bolted to a cargo barge. Captain Marie runs the harbour. The bay is listening from its boats.",
         "The Glacier Festival, at the top of the world. Grizzlo headlines. Bring a jacket. And earplugs.",
         "The Orbital Arena. Zorg Nebula plays three guitars at once. Gravity is optional, rhythm is not.",
     };
@@ -308,13 +444,16 @@ double chartWeight(const Track &track) {
     return perSecond + .5 * (double(peak) / 4) + 1.5 * double(chords) / double(notes.size());
 }
 
-std::vector<Tier> buildSetlists(const std::vector<std::pair<fs::path, std::pair<std::string, std::string>>> &songs,
-                                int difficulty, size_t *exactOut) {
-    struct Candidate {
-        Gig gig;
-        double weight;
-        bool exact; // has a guitar chart at the career's difficulty
-    };
+namespace {
+struct Candidate {
+    Gig gig;
+    double weight;
+    bool exact; // has a guitar chart at the career's difficulty
+};
+// Every song weighed by the chart it would be played on at `difficulty`,
+// lightest first (see buildSetlists).
+std::vector<Candidate> rateSongs(const std::vector<std::pair<fs::path, std::pair<std::string, std::string>>> &songs,
+                                 int difficulty, size_t *exactOut) {
     std::vector<Candidate> all, unread;
     for (const auto &[folder, meta] : songs) {
         Candidate c;
@@ -355,6 +494,13 @@ std::vector<Tier> buildSetlists(const std::vector<std::pair<fs::path, std::pair<
             return a.weight < b.weight;
         return lower(a.gig.name) < lower(b.gig.name);
     });
+    return all;
+}
+} // namespace
+
+std::vector<Tier> buildSetlists(const std::vector<std::pair<fs::path, std::pair<std::string, std::string>>> &songs,
+                                int difficulty, size_t *exactOut) {
+    const std::vector<Candidate> all = rateSongs(songs, difficulty, exactOut);
     std::vector<Tier> tiers;
     if (all.empty())
         return tiers;
@@ -388,6 +534,49 @@ std::vector<Tier> buildSetlists(const std::vector<std::pair<fs::path, std::pair<
     return tiers;
 }
 
+int reshuffle(std::vector<Tier> &tiers, const std::vector<std::pair<fs::path, std::pair<std::string, std::string>>> &songs,
+              int difficulty, const std::set<std::string> &keep, const std::set<int> &beaten, unsigned seed) {
+    std::vector<Candidate> pool = rateSongs(songs, difficulty, nullptr);
+    // A song stays in one place only: nothing already in the career is dealt again.
+    std::set<std::string> inCareer;
+    for (const auto &t : tiers) {
+        for (const auto &g : t.songs)
+            inCareer.insert(g.folder);
+        if (t.rival >= 0)
+            inCareer.insert(t.duel.folder);
+    }
+    pool.erase(std::remove_if(pool.begin(), pool.end(), [&](const Candidate &c) { return inCareer.count(c.gig.folder) > 0; }),
+               pool.end());
+    unsigned state = seed * 2654435761u + 1;
+    auto next = [&]() { return state = state * 1664525u + 1013904223u, state >> 8; };
+    int changed = 0;
+    for (auto &t : tiers) {
+        if (t.venue == infernoVenue)
+            continue; // the final boss keeps his song
+        for (auto &g : t.songs) {
+            if (keep.count(g.folder) || pool.empty())
+                continue;
+            // One of the few songs closest in weight, so each venue keeps its intensity.
+            const int target = g.rating < 0 ? 450 : g.rating;
+            std::vector<size_t> order(pool.size());
+            for (size_t i = 0; i < order.size(); ++i)
+                order[i] = i;
+            const size_t near = std::min<size_t>(3, order.size());
+            std::partial_sort(order.begin(), order.begin() + long(near), order.end(), [&](size_t a, size_t b) {
+                return std::abs(pool[a].gig.rating - target) < std::abs(pool[b].gig.rating - target);
+            });
+            const size_t pick = order[next() % near];
+            g = pool[pick].gig;
+            pool.erase(pool.begin() + long(pick));
+            ++changed;
+        }
+        std::stable_sort(t.songs.begin(), t.songs.end(), [](const Gig &a, const Gig &b) { return a.rating < b.rating; });
+        if (t.rival >= 0 && !beaten.count(t.rival) && !t.songs.empty())
+            t.duel = t.songs.back(); // an unbeaten rival fights over the new encore
+    }
+    return changed;
+}
+
 void assignDuels(std::vector<Tier> &tiers) {
     // Rivals by venue: the Neon Club, the Sunset Festival, the stadium, and
     // the bosses past it. Lived (3) is placed by addFinalBoss instead.
@@ -411,6 +600,7 @@ void Career::load(const fs::path &path) {
     // Version 1 was ordered by song.ini ratings; version 2 predates the venues
     // past the stadium. Both are dealt again, keeping everything else.
     staleFrom = line == "switch-hero career 1" ? 1 : line == "switch-hero career 2" ? 2 : 0;
+    unsigned oldJacket = 0; // a jacket colour bought as an item, from before colours were free
     while (std::getline(in, line)) {
         const auto parts = split(line);
         if (parts.empty())
@@ -429,8 +619,16 @@ void Career::load(const fs::path &path) {
                 cash = std::max(0, std::stoi(parts[1]));
             else if (k == "guitar" && parts.size() > 1 && findItem(parts[1]))
                 guitar = parts[1];
-            else if (k == "jacket" && parts.size() > 1 && findItem(parts[1]))
-                jacket = parts[1];
+            else if (k == "jacket" && parts.size() > 1) {
+                // The old jacket colours were items; they are free colours now.
+                static const std::map<std::string, unsigned> old = {{"jacket-black", 0x1a1a1c}, {"jacket-denim", 0x3c5a8c},
+                                                                    {"jacket-red", 0x9a1e24}, {"jacket-white", 0xdcdcde},
+                                                                    {"jacket-silver", 0xa8acb8}};
+                if (findItem(parts[1]))
+                    jacket = parts[1];
+                else if (old.count(parts[1]))
+                    oldJacket = old.at(parts[1]);
+            }
             else if (k == "story" && parts.size() > 1)
                 storySeen = std::atoi(parts[1].c_str());
             else if (k == "award" && parts.size() > 1)
@@ -467,6 +665,8 @@ void Career::load(const fs::path &path) {
             // A damaged line is skipped; the rest of the career still loads.
         }
     }
+    if (oldJacket && avatar.jacketColor == avatar::Avatar{}.jacketColor)
+        avatar.jacketColor = oldJacket;
     active = !tiers.empty();
     // A version 2 career on Easy has no venues to gain: only harder ones are dealt again.
     if (staleFrom == 2 && difficulty == 0)

@@ -1,9 +1,21 @@
-# Switch Hero 0.4.1 — Mixtape Edition
+# Switch Hero 0.5.0 — Vinyl Edition
 
-**Mixtape Edition by Alcalius**, an unofficial edition of
+**Vinyl Edition by Alcalius**, an unofficial edition of
 [Switch Hero](https://github.com/R-drg/switch-hero) by Rodrigo Ferreira, with the
 career, 3D stage, duels and band career by
 [Rafael Bonaldi](https://github.com/RBonaldi/switch-hero).
+
+## New in 0.5.0
+
+- Chibi toy characters: your player, the band and the seven rivals, with win and lose poses.
+- A new wardrobe: buy the pieces, paint them any of 24 colours for free (tank top, flannel,
+  baseball tee, jersey, shorts, ripped jeans, track pants, skirt, new guitar shapes and finishes).
+- Every career venue is a baked toy diorama seen from several camera angles, with a crowd of
+  chibi fans that grows from five friends in the garage to a packed stadium.
+- A title screen and animated menus, new menu music and sounds, song filters (genre, language,
+  intensity) and new setlists for a career on demand.
+
+See [CHANGELOG.md](CHANGELOG.md) for everything.
 
 A five-fret rhythm game for Nintendo Switch homebrew, written in C++17 and SDL2.
 It plays Clone Hero-style song folders, downloads charts from
@@ -94,7 +106,7 @@ The winner celebrates on stage; the loser hangs their head.
 
 **Harder careers go further.** Each step of difficulty adds one more venue past
 the stadium, with a boss of its own: Medium adds the Harbour Barge and
-Capitã Maré (a pirate captain with a tricorn and an anchor guitar), Hard adds the
+Captain Marie (a pirate captain with a tricorn and an anchor guitar), Hard adds the
 Glacier Festival and Grizzlo (a yeti with a flying V of ice), and Expert adds
 the Orbital Arena and Zorg Nebula (a three-eyed alien with a flying-saucer
 guitar), then the Inferno, where Lived is the final boss of an Expert career
@@ -687,9 +699,8 @@ list, decoded with the vendored public-domain `stb_image.h`.
 
 | Font | Use | License |
 |---|---|---|
-| Archivo Black | headings, score | SIL Open Font License 1.1 |
-| Permanent Marker | Sharpie handwriting | Apache License 2.0 |
-| DM Mono | body text | SIL Open Font License 1.1 |
+| Big Shoulders Display | headings, score | SIL Open Font License 1.1 |
+| Barlow Condensed | body text and accents | SIL Open Font License 1.1 |
 
 The frame is finished with a single grade pass (vignette, CRT scanlines and a
 tiling film grain), drawn by `look::grade()` **after everything else**, once,

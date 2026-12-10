@@ -20,7 +20,7 @@ struct Rival {
 };
 // The club, festival and stadium rivals (weakest first), then Lived, the final
 // boss of the band career and of Expert careers, then the three bosses of the
-// venues past the stadium: Capitã Maré, Grizzlo and Zorg Nebula.
+// venues past the stadium: Captain Marie, Grizzlo and Zorg Nebula.
 const std::vector<Rival> &rivals();
 constexpr int finalBoss = 3;
 // An attack picked by `salt`, the same way a duel picks one.

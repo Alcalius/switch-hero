@@ -1,3 +1,4 @@
+#include <map>
 #include "look.hpp"
 #include "background.hpp"
 #pragma GCC diagnostic push
@@ -92,7 +93,7 @@ const std::vector<Palette> &palettes() {
 std::array<SDL_Color, 6> lanes = palettes()[0].lanes;
 namespace {
 constexpr float Tau = 6.2831853f;
-bool grainOn = true;
+bool grainOn = false;
 
 // ---------------------------------------------------------------- utilities
 struct Canvas {
@@ -180,9 +181,20 @@ void flushBatch() {
                            batch.indices.data(), int(batch.indices.size()));
     batch.vertices.clear(), batch.indices.clear();
 }
+// A page's entrance: everything drawn slides by motionDx and fades by
+// motionAlpha, except what is drawn inside a StillScope (backdrops, the stage).
+float motionDx = 0, motionAlpha = 1;
+int motionHold = 0;
+std::vector<SDL_Vertex> motionScratch;
 void geometry(SDL_Texture *t, const SDL_Vertex *v, size_t vn, const int *idx, size_t in) {
     if (!vn || !in)
         return;
+    if (!motionHold && (motionDx != 0 || motionAlpha < 1)) {
+        motionScratch.assign(v, v + vn);
+        for (auto &x : motionScratch)
+            x.position.x += motionDx, x.color.a = Uint8(float(x.color.a) * motionAlpha);
+        v = motionScratch.data();
+    }
     if (t != batch.texture || batch.vertices.size() + vn > 60000) {
         flushBatch();
         batch.texture = t;
@@ -218,6 +230,7 @@ struct Font {
     SDL_Texture *alphaTexture = nullptr, *haloTexture = nullptr;
 };
 std::array<Font, 3> fonts;
+std::map<std::string, SDL_Texture *> assetImages; // pictures from assets/, by path
 
 // A file from the assets folder (the NRO's RomFS on the console), by its path
 // inside it, such as "fonts/body.font". Empty when it cannot be found.
@@ -336,7 +349,7 @@ std::string sanitize(const std::string &s) {
 }
 
 // ---------------------------------------------------------------- baked art
-SDL_Texture *glowTex = nullptr, *wallTex = nullptr, *vignetteTex = nullptr, *scanTex = nullptr, *tapeTex = nullptr,
+SDL_Texture *shadowTex = nullptr, *glowTex = nullptr, *wallTex = nullptr, *vignetteTex = nullptr, *scanTex = nullptr, *tapeTex = nullptr,
             *metalTex = nullptr, *grainTex = nullptr, *ringTex = nullptr, *sparkTex = nullptr, *flareTex = nullptr;
 std::array<SDL_Texture *, BoardCount> boardTex{};
 constexpr int FlameFrames = 8;
@@ -446,24 +459,41 @@ void shine(float cx, float cy, float rx, float ry) {
     flat(outline(cx - rx * .34f, cy - ry * .42f, rx * .3f, ry * .15f, false, 24), {255, 255, 255, 235});
     flat(outline(cx + rx * .02f, cy - ry * .5f, rx * .06f, ry * .06f, false, 12), {255, 255, 255, 235});
 }
-// Fret buttons are printed die-cut rings: a white border, black ink,
-// a band of lane colour and a black well. Pressed, the well fills with colour.
+// A stadium outline (straight sides, half-circle ends) centred on cx, cy.
+std::vector<SDL_FPoint> capsule(float cx, float cy, float hw, float hh, int perEnd = 20) {
+    std::vector<SDL_FPoint> pts;
+    const float r = std::min(hw, hh), straight = hw - r;
+    for (int end = 0; end < 2; ++end)
+        for (int i = 0; i <= perEnd; ++i) {
+            const float a = (end ? Tau / 4 : -Tau / 4) + float(i) * (Tau / 2) / perEnd;
+            const float ox = end ? -straight : straight;
+            pts.push_back({cx + ox + std::cos(a) * r, cy + std::sin(a) * r * hh / r});
+        }
+    return pts;
+}
+// Fret buttons are round to match the notes, after the classic five-fret
+// strike line: a chrome rim, a ring of lane-coloured glass, a dark well and a
+// chrome button in it. Pressed, the button rises out of the well on its piston
+// and its top lights in the lane colour.
 void bakeReceptor(SDL_Color c, bool pressed) {
-    auto shape = [&](float s, float dy = 0) { return outline(SpriteCx, SpriteCy + dy, SpriteRx * s, SpriteRy * s, false); };
-    const float lift = 10;
-    flat(outline(SpriteCx + 6, SpriteCy + lift + 10, SpriteRx, SpriteRy, false), {0, 0, 0, 130});
-    extrude(shape(1), lift, paperEdge, shade(paperEdge, .6f));
-    flat(shape(1), paper);
-    flat(shape(.88f), inkBlack);
-    flat(shape(.8f), c);
-    flat(shape(.66f), inkBlack);
-    if (pressed) {
-        flat(shape(.56f, 2), shade(c, .62f));
-        flat(outline(SpriteCx, SpriteCy - 1, SpriteRx * .52f, SpriteRy * .46f, false), c);
-        shine(SpriteCx, SpriteCy, SpriteRx * .52f, SpriteRy * .52f);
-    } else
-        // An empty well still shows its depth: the back wall catches a little light.
-        ring(shape(.66f), shape(.5f, 6), {60, 60, 68, 255}, inkBlack);
+    const float k = SpriteRy / SpriteRx; // a circle on the board, seen from above
+    const float R = SpriteRx * .86f, base = 12;
+    auto ring0 = [&](float r, float dy = 0) { return outline(SpriteCx, SpriteCy + dy, r, r * k, false, 64); };
+    flat(outline(SpriteCx + 4, SpriteCy + base + 6, R, R * k, false, 64), {0, 0, 0, 130}); // shadow
+    extrude(ring0(R), base, {170, 176, 188, 255}, {40, 42, 48, 255});
+    fan(ring0(R), {SpriteCx, SpriteCy - R * k * .6f}, {236, 240, 246, 255}, {96, 102, 114, 255}); // chrome rim
+    ring(ring0(R * .9f), ring0(R * .74f), shade(c, .7f), mix(c, {255, 255, 255, 255}, .35f)); // glass ring
+    ring(ring0(R * .74f), ring0(R * .66f), shade(c, .45f), shade(c, .3f));
+    flat(ring0(R * .66f), {10, 10, 14, 255}); // the well
+    ring(ring0(R * .66f), ring0(R * .56f, 4), {44, 44, 54, 255}, {10, 10, 14, 255});
+    // The button: a chrome cylinder that sits low, or stands up when pressed.
+    const float r = R * .44f, rise = pressed ? 22.0f : 4.0f, top = SpriteCy + 6 - rise;
+    if (pressed)
+        extrude(ring0(r, 6 - rise), rise, {200, 206, 216, 255}, {70, 74, 84, 255});
+    fan(ring0(r, 6 - rise), {SpriteCx, top - r * k * .5f}, pressed ? mix(c, {255, 255, 255, 255}, .55f) : SDL_Color{214, 220, 228, 255},
+        pressed ? c : SDL_Color{78, 84, 96, 255});
+    // A hard highlight on the cap, as on the printed buttons.
+    flat(outline(SpriteCx - r * .3f, top - r * k * .35f, r * .32f, r * k * .2f, false, 24), {255, 255, 255, pressed ? Uint8(220) : Uint8(170)});
 }
 // ---------------------------------------------------------------- 3D gems
 // Gems are rendered, not drawn: each sprite pixel is ray-marched once at start
@@ -481,7 +511,7 @@ V3 operator-(V3 a, V3 b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
 V3 operator*(V3 a, float k) { return {a.x * k, a.y * k, a.z * k}; }
 float dot(V3 a, V3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
 V3 norm(V3 a) { return a * (1 / std::sqrt(std::max(1e-12f, dot(a, a)))); }
-enum Material { Bezel, Table, Jewel };
+enum Material { Bezel, Table, Jewel, Base, Groove };
 // The view matches the sprite: the top face reads as an ellipse Ry/Rx tall, so
 // the board is seen from asin(Ry/Rx) above; one unit is SpriteRx pixels.
 const float SinView = SpriteRy / SpriteRx, CosView = std::sqrt(1 - SinView * SinView);
@@ -511,33 +541,39 @@ float extrude(float profile, float y, float y0, float y1, float r) {
     return std::min(std::max(wx, wy), 0.0f) + std::sqrt(std::max(wx, 0.0f) * std::max(wx, 0.0f) +
                                                          std::max(wy, 0.0f) * std::max(wy, 0.0f)) - r;
 }
+// A stadium (a capsule seen from above) running across the lane: half as long
+// as `hx`, `rz` deep, so the ends are full half circles.
+float stadiumProfile(float x, float z, float hx, float rz) {
+    const float qx = std::max(std::abs(x) - (hx - rz), 0.0f);
+    return std::sqrt(qx * qx + z * z) - rz;
+}
+// A round profile whose radius runs from r0 at y0 to r1 at y1: a frustum.
+float frustum(float x, float z, float y, float y0, float y1, float r0, float r1, float round) {
+    const float k = std::clamp((y - y0) / (y1 - y0), 0.0f, 1.0f);
+    return extrude(roundProfile(x, z, r0 + (r1 - r0) * k), y, y0, y1, round) * .92f;
+}
 struct Shape {
     bool star, hammer;
+    // Vinyl Edition notes are round, after the classic five-fret gem, in
+    // glass: a white base ring on the board, a tapered body of coloured glass,
+    // a dark groove and a chrome dome in the middle. Star notes keep the star
+    // outline so they read apart at a glance; hammer-ons light the dome white.
     float map(V3 p, Material *m = nullptr) const {
-        const float bezel = star ? extrude(starProfile(p.x, p.z, 1.05f), p.y, 0, .22f, .05f)
-                                 : extrude(roundProfile(p.x, p.z, 1), p.y, 0, .22f, .05f);
-        float jewel;
+        float base, body, groove, cap;
         if (star) {
-            // A cut star: flanks bevelled up from the edge to a flat table.
-            const float edge = starProfile(p.x, p.z, .9f);
-            const float top = .28f + std::min(.16f, .75f * std::max(0.0f, -edge));
-            jewel = std::max({edge, .12f - p.y, (p.y - top) * .8f});
+            base = extrude(starProfile(p.x, p.z, 1.02f), p.y, 0, .08f, .03f);
+            body = extrude(starProfile(p.x, p.z, .94f), p.y, .05f, .30f, .07f);
+            groove = extrude(roundProfile(p.x, p.z, .34f), p.y, .26f, .33f, .03f);
+            cap = std::max(std::sqrt(p.x * p.x + (p.y - .14f) * (p.y - .14f) + p.z * p.z) - .27f, .30f - p.y);
         } else {
-            // A round brilliant, simplified: a girdle, eight crown facets and a
-            // steeper ring below them, all meeting a flat table.
-            jewel = std::max({roundProfile(p.x, p.z, .8f), .12f - p.y, p.y - .44f});
-            for (int k = 0; k < 8; ++k) {
-                const float a = (k + .5f) * Tau / 8, phi = .84f; // facet tilt from vertical
-                const V3 n{std::cos(a) * std::sin(phi), std::cos(phi), std::sin(a) * std::sin(phi)};
-                jewel = std::max(jewel, dot(p, n) - (.8f * std::sin(phi) + .26f * std::cos(phi)));
-                const float b = k * Tau / 8, psi = 1.1f;
-                const V3 q{std::cos(b) * std::sin(psi), std::cos(psi), std::sin(b) * std::sin(psi)};
-                jewel = std::max(jewel, dot(p, q) - (.8f * std::sin(psi) + .2f * std::cos(psi)));
-            }
+            base = extrude(roundProfile(p.x, p.z, .86f), p.y, 0, .09f, .035f);
+            body = frustum(p.x, p.z, p.y, .06f, .32f, .82f, .62f, .05f);
+            groove = extrude(roundProfile(p.x, p.z, .47f), p.y, .26f, .33f, .03f);
+            cap = std::max(std::sqrt(p.x * p.x + (p.y - .12f) * (p.y - .12f) + p.z * p.z) - .34f, .30f - p.y);
         }
-        const float d = std::min(bezel, jewel);
+        const float d = std::min(std::min(base, body), std::min(groove, cap));
         if (m)
-            *m = d == bezel ? Bezel : (hammer && p.y > (star ? .40f : .435f)) ? Table : Jewel;
+            *m = d == cap ? (hammer ? Table : Bezel) : d == groove ? Groove : d == base ? Base : Jewel;
         return d;
     }
     V3 normal(V3 p) const {
@@ -641,27 +677,33 @@ std::vector<Texel> render(bool star, bool hammer) {
                     // Schlick's approximation: reflections strengthen at grazing angles.
                     const float schlick = std::pow(1 - nv, 5.0f);
                     if (m == Jewel) {
-                        // Light seen through the stone: the view bent into it by the
-                        // facets picks up the room, so each facet glows differently.
-                        const float eta = 1 / 1.6f, cosi = nv;
-                        const float k = 1 - eta * eta * (1 - cosi * cosi);
-                        const V3 inward = norm(ToCamera * -eta + n * (eta * cosi - std::sqrt(std::max(0.0f, k))));
-                        const V3 bounced = inward * -1; // out the back and up again, roughly
-                        t.cap += diffuse * .5f + std::min(environment({bounced.x, std::abs(bounced.y), bounced.z}), 1.2f) * .38f;
-                        // The surface reflection stays a sparkle, capped, so the flat
-                        // table cannot wash the colour out to a pastel.
-                        t.spec += std::min(reflected, 2.0f) * (.02f + .55f * schlick);
+                        // Coloured glass: lit through (a glow of its own that is
+                        // brightest where the glass is thickest, facing you), a
+                        // touch of key light, and a mirror finish that catches the
+                        // stage softbox and brightens at the rim.
+                        t.cap += diffuse * .34f + .2f + .42f * nv * nv;
+                        t.spec += std::min(reflected, 3.5f) * (.14f + .9f * schlick) + std::pow(nh, 90.0f) * 1.6f * lit;
+                    } else if (m == Base) {
+                        // The white ring the gem sits in.
+                        const float w = diffuse * .78f + .12f;
+                        for (float &c : t.rest)
+                            c += w;
+                        t.spec += std::min(reflected, 2.0f) * (.04f + .4f * schlick);
+                    } else if (m == Groove) {
+                        for (float &c : t.rest)
+                            c += .02f + .04f * diffuse;
+                        t.spec += std::min(reflected, 2.0f) * (.03f + .3f * schlick);
                     } else if (m == Table) {
                         const float w = diffuse * .8f + .16f; // a little glow of its own
                         for (float &c : t.rest)
                             c += w;
                         t.spec += reflected * (.04f + .5f * schlick);
                     } else {
-                        // Gunmetal: mostly reflection, tinted cool, with little diffuse.
-                        const float tint[3] = {.50f, .53f, .60f};
+                        // Polished chrome: mostly reflection, a touch cool.
+                        const float tint[3] = {.80f, .83f, .88f};
                         for (int c = 0; c < 3; ++c)
-                            t.rest[c] += tint[c] * reflected * .32f + .03f * diffuse;
-                        t.spec += std::pow(nh, 30.0f) * .12f * lit;
+                            t.rest[c] += tint[c] * (reflected * .55f + .22f * diffuse);
+                        t.spec += std::pow(nh, 40.0f) * .5f * lit;
                     }
                 }
             if (hits) {
@@ -699,7 +741,7 @@ Renders renderAll(bool background) {
 // u16 styles; per style, a min and max float for each of the seven channels,
 // then runs of u32 empty-texel count, u32 filled count, and that many texels
 // of seven u16 channels, each quantized between its min and max.
-constexpr uint32_t RenderVersion = 1;
+constexpr uint32_t RenderVersion = 3; // 3: round glass gems
 constexpr int Channels = 7;
 float &channel(Texel &t, int c) {
     return c == 0 ? t.cap : c < 4 ? t.rest[c - 1] : c == 4 ? t.spec : c == 5 ? t.cover : t.shadow;
@@ -872,7 +914,7 @@ void destroyAll() {
     }
     for (auto *&t : boardTex)
         SDL_DestroyTexture(t), t = nullptr;
-    for (auto **t : {&glowTex, &wallTex, &vignetteTex, &scanTex, &tapeTex, &metalTex, &grainTex, &ringTex, &sparkTex,
+    for (auto **t : {&shadowTex, &glowTex, &wallTex, &vignetteTex, &scanTex, &tapeTex, &metalTex, &grainTex, &ringTex, &sparkTex,
                      &flareTex}) {
         SDL_DestroyTexture(*t);
         *t = nullptr;
@@ -883,6 +925,9 @@ void destroyAll() {
     for (auto &set : paletteSets)
         set.destroy();
     paletteSets.clear();
+    for (auto &[name, t] : assetImages)
+        SDL_DestroyTexture(t);
+    assetImages.clear();
     texturesReady = false;
 }
 // A highway surface, 256 px square. Each tiles top to bottom, since it scrolls
@@ -1037,6 +1082,13 @@ void createAll() {
                                return SDL_Color{255, 255, 255, u8(std::pow(std::clamp(1 - d, 0.0f, 1.0f), 2.2f) * 255)};
                            }),
                      SDL_BLENDMODE_ADD);
+    // The same falloff blended normally, for soft dark shadows under panels.
+    shadowTex = upload(paint(64, 64,
+                             [](int x, int y) {
+                                 float d = std::hypot((x + .5f) / 32 - 1, (y + .5f) / 32 - 1);
+                                 return SDL_Color{0, 0, 0, u8(std::pow(std::clamp(1 - d, 0.0f, 1.0f), 1.6f) * 255)};
+                             }),
+                       SDL_BLENDMODE_BLEND);
     // Mixtape: a warm, nearly flat dark ground with a faint paper-fibre mottle.
     wallTex = upload(paint(640, 360,
                            [](int x, int y) {
@@ -1191,6 +1243,7 @@ void flush() { flushBatch(); }
 void mesh(SDL_Texture *t, const std::vector<SDL_Vertex> &v, const std::vector<int> &idx) { geometry(t, v, idx); }
 void clearViewport() {
     flushBatch(); // what is queued belongs to the pane it was drawn for
+    SDL_RenderSetClipRect(renderer, nullptr);
     SDL_RenderSetViewport(renderer, nullptr);
     // Re-asserting the logical size makes SDL recompute the letterbox scale
     // from the window's *current* size. Caching that scale instead would go
@@ -1200,6 +1253,22 @@ void clearViewport() {
     SDL_RenderSetLogicalSize(renderer, W, H);
 }
 
+void setViewportTall(size_t player) {
+    clearViewport();
+    float baseScale = 1, ignored = 1;
+    SDL_RenderGetScale(renderer, &baseScale, &ignored);
+    if (!(baseScale > 0))
+        baseScale = 1;
+    const SDL_FRect pane = paneRect(player, 2);
+    const float s = pane.h / H; // 1 at the normal 1280x720 logical size
+    const float ox = pane.x + (pane.w - W * s) / 2, oy = pane.y;
+    SDL_RenderSetScale(renderer, baseScale * s, baseScale * s);
+    const SDL_Rect vp{int(std::lround(ox / s)), int(std::lround(oy / s)), W, H};
+    SDL_RenderSetViewport(renderer, &vp);
+    // The frame overhangs the pane on both sides: keep it out of the neighbour's.
+    const SDL_Rect clip{int(std::lround((pane.x - ox) / s)), 0, int(std::lround(pane.w / s)), H};
+    SDL_RenderSetClipRect(renderer, &clip);
+}
 void setViewport(size_t player, size_t players) {
     clearViewport(); // flushes, then starts from a known full-screen scale
     float baseScale = 1, ignored = 1;
@@ -1320,6 +1389,7 @@ void disc(float cx, float cy, float rx, float ry, SDL_Color inner, SDL_Color out
     fan(outline(cx, cy, rx, ry, false, segments), {cx, cy}, inner, outer);
 }
 void glow(float x, float y, float w, float h, SDL_Color c) { blit(glowTex, x - w / 2, y - h / 2, w, h, c); }
+void softShadow(float x, float y, float w, float h, float a) { blit(shadowTex, x - w / 2, y - h / 2, w, h, {255, 255, 255, u8(255 * a)}); }
 
 // ---------------------------------------------------------------- text
 // Width of text already through sanitize(): Latin-1, one byte per glyph. It
@@ -1411,22 +1481,177 @@ void text(float x, float y, const std::string &raw, const Style &st) {
 }
 
 // ---------------------------------------------------------------- set pieces
+void setEntrance(float dx, float alpha) { motionDx = dx, motionAlpha = std::clamp(alpha, 0.f, 1.f); }
+StillScope::StillScope() { ++motionHold; }
+StillScope::~StillScope() { --motionHold; }
 void wall(double time, SDL_Color light) {
-    (void)light; // the mixtape look keeps one warm light whatever the screen asks for
+    StillScope still;
+    // Vinyl Edition: every menu stands in the same dark hall of blurred
+    // stage lights, a few motes of dust drifting up through it.
+    (void)light;
     flushBatch();
-    SDL_SetRenderDrawColor(renderer, 27, 24, 21, 255);
+    SDL_SetRenderDrawColor(renderer, 8, 7, 12, 255);
     SDL_RenderClear(renderer);
-    blit(wallTex, 0, 0, W, H);
-    glow(1100, -60, 1100, 700, {255, 190, 110, 26});
-    for (uint32_t i = 0; i < 14; ++i) {
+    picture("menu/backdrop-stage.jpg", 0, 0, W, H);
+    for (uint32_t i = 0; i < 12; ++i) {
         float speed = 6 + hash01(i * 3) * 10;
         float px = hash01(i * 7 + 1) * W + std::sin(float(time) * .3f + i) * 30;
         float py = H + 20 - float(std::fmod(time * speed + hash01(i * 11) * (H + 40), H + 40));
-        float s = 3 + hash01(i * 13) * 4;
-        glow(px, py, s, s, {255, 230, 200, Uint8(25 + hash01(i * 17) * 35)});
+        float sz = 3 + hash01(i * 13) * 4;
+        glow(px, py, sz, sz, {255, 230, 200, Uint8(20 + hash01(i * 17) * 30)});
     }
 }
-void concertHall(double time, double beat) {
+// The song backdrop: soft bokeh lights over a deep gradient, and when the
+// song has album art, that art blurred and dimmed underneath, the lights in
+// its colours. Each song gets one of a few scenes and its own light layout.
+namespace {
+void bokeh(const std::array<SDL_Color, 3> &palette, uint32_t seed, float strength, double time, float pulse) {
+    for (uint32_t i = 0; i < 14; ++i) {
+        const uint32_t k = seed * 97u + i;
+        const float hx = hash01(k * 3 + 1), hy = hash01(k * 3 + 2), hs = hash01(k * 3 + 3);
+        const float speed = .008f + .018f * hash01(k * 7 + 5);
+        const float x = std::fmod(hx * W + float(time) * speed * W * (i % 2 ? 1 : -1) + W * 4, float(W) + 400) - 200;
+        const float y = hy * H + std::sin(float(time) * .3f + float(i)) * 30;
+        const float r = 90 + 220 * hs * hs;
+        const SDL_Color c = palette[i % 3];
+        glow(x, y, r * 2, r * 2, alpha(c, strength * (.2f + .14f * hash01(k * 11) + .08f * pulse)));
+        if (r < 160) // the small ones are crisp discs of light, as out of focus bulbs
+            glow(x, y, r * .9f, r * .9f, alpha(mix(c, {255, 255, 255, 255}, .3f), strength * .22f));
+    }
+}
+void blurredArt(SDL_Texture *art, double time, Uint8 level) {
+    // The art comes pre-blurred and tiny (see blurredArtwork): one stretched
+    // draw, smoothed by the texture filter, instead of dozens of full-screen
+    // passes that cost the console its frame rate.
+    const float size = W * 1.15f, drift = std::sin(float(time) * .1f) * 30;
+    texture(art, (W - size) / 2 + drift, (H - size) / 2, size, size, {level, level, Uint8(level + 10), 255});
+}
+} // namespace
+void songBackdrop(int scene, SDL_Texture *art, const std::array<SDL_Color, 3> &palette, uint32_t seed, double time,
+                  double beat) {
+    const float pulse = float(std::pow(1 - (beat - std::floor(beat)), 3.0));
+    const SDL_Color deep = mix(palette[0], {6, 4, 12, 255}, .86f), deeper = mix(palette[1], {4, 3, 8, 255}, .9f);
+    quad({0, 0}, {float(W), 0}, {float(W), float(H)}, {0, float(H)}, deep, deep, deeper, deeper);
+    if (!art)
+        scene = 1; // lights only
+    if (scene == 0) { // the art, with the lights drifting over it
+        blurredArt(art, time, 150);
+        rect(0, 0, W, H, {8, 6, 14, Uint8(110 - 20 * pulse)});
+        bokeh(palette, seed, 1.0f, time, pulse);
+    } else if (scene == 1) { // lights only, in the art's colours
+        bokeh(palette, seed, 1.7f, time, pulse);
+    } else { // the art up front, a few lights
+        blurredArt(art, time, 175);
+        rect(0, 0, W, H, {8, 6, 14, Uint8(90 - 20 * pulse)});
+        bokeh(palette, seed, .4f, time, pulse);
+    }
+    // Darker at the top and bottom, so the cards and the boards' ends read.
+    quad({0, 0}, {float(W), 0}, {float(W), 200}, {0, 200}, {0, 0, 0, 140}, {0, 0, 0, 140}, {0, 0, 0, 0}, {0, 0, 0, 0});
+    quad({0, float(H) - 220}, {float(W), float(H) - 220}, {float(W), float(H)}, {0, float(H)}, {0, 0, 0, 0},
+         {0, 0, 0, 0}, {0, 0, 0, 160}, {0, 0, 0, 160});
+}
+SDL_Texture *blurredArtwork(const Image &img) {
+    if (img.w <= 0 || img.h <= 0)
+        return nullptr;
+    // Averaged down to 32x32, then box blurred twice: drawn full screen with
+    // linear filtering it reads as a deep, smooth blur.
+    constexpr int N = 32;
+    std::vector<float> px(size_t(N * N * 3), 0);
+    for (int y = 0; y < N; ++y)
+        for (int x = 0; x < N; ++x) {
+            const int x0 = x * img.w / N, x1 = std::max(x0 + 1, (x + 1) * img.w / N);
+            const int y0 = y * img.h / N, y1 = std::max(y0 + 1, (y + 1) * img.h / N);
+            float acc[3] = {0, 0, 0};
+            int n = 0;
+            for (int yy = y0; yy < y1; yy += 2)
+                for (int xx = x0; xx < x1; xx += 2, ++n)
+                    for (int c = 0; c < 3; ++c)
+                        acc[c] += img.rgba[size_t(yy * img.w + xx) * 4 + size_t(c)];
+            for (int c = 0; c < 3; ++c)
+                px[size_t((y * N + x) * 3 + c)] = acc[c] / float(std::max(1, n));
+        }
+    for (int pass = 0; pass < 2; ++pass) {
+        std::vector<float> out(px.size());
+        for (int y = 0; y < N; ++y)
+            for (int x = 0; x < N; ++x)
+                for (int c = 0; c < 3; ++c) {
+                    float acc = 0;
+                    int n = 0;
+                    for (int dy = -2; dy <= 2; ++dy)
+                        for (int dx = -2; dx <= 2; ++dx) {
+                            const int xx = std::clamp(x + dx, 0, N - 1), yy = std::clamp(y + dy, 0, N - 1);
+                            acc += px[size_t((yy * N + xx) * 3 + c)], ++n;
+                        }
+                    out[size_t((y * N + x) * 3 + c)] = acc / float(n);
+                }
+        px.swap(out);
+    }
+    Image small;
+    small.w = small.h = N;
+    small.rgba.resize(size_t(N * N * 4));
+    for (int i = 0; i < N * N; ++i) {
+        for (int c = 0; c < 3; ++c)
+            small.rgba[size_t(i * 4 + c)] = u8(px[size_t(i * 3 + c)]);
+        small.rgba[size_t(i * 4 + 3)] = 255;
+    }
+    SDL_Texture *t = uploadArtwork(small);
+    if (t)
+        SDL_SetTextureScaleMode(t, SDL_ScaleModeLinear);
+    return t;
+}
+std::array<SDL_Color, 3> artPalette(const Image &img, uint32_t seed) {
+    static const std::array<std::array<SDL_Color, 3>, 3> presets{{
+        {{{236, 62, 170, 255}, {140, 80, 255, 255}, {60, 190, 255, 255}}},
+        {{{40, 200, 220, 255}, {60, 110, 255, 255}, {150, 90, 255, 255}}},
+        {{{255, 150, 60, 255}, {255, 70, 110, 255}, {200, 60, 200, 255}}},
+    }};
+    if (img.w <= 0 || img.h <= 0)
+        return presets[seed % presets.size()];
+    // Hue buckets weighted by how colourful each pixel is; the three heaviest
+    // give the lights, brightened so they glow rather than muddy.
+    constexpr int Bins = 12;
+    std::array<double, Bins> weight{};
+    std::array<std::array<double, 3>, Bins> sum{};
+    const int step = std::max(1, std::max(img.w, img.h) / 64);
+    for (int y = 0; y < img.h; y += step)
+        for (int x = 0; x < img.w; x += step) {
+            const Uint8 *p = &img.rgba[size_t(y * img.w + x) * 4];
+            const float r = p[0] / 255.0f, g = p[1] / 255.0f, b = p[2] / 255.0f;
+            const float mx = std::max({r, g, b}), mn = std::min({r, g, b}), c = mx - mn;
+            if (c < .12f || mx < .15f)
+                continue;
+            float h = mx == r ? std::fmod((g - b) / c, 6.0f) : mx == g ? (b - r) / c + 2 : (r - g) / c + 4;
+            if (h < 0)
+                h += 6;
+            const int bin = std::min(Bins - 1, int(h / 6 * Bins));
+            const double w = c * mx;
+            weight[size_t(bin)] += w;
+            sum[size_t(bin)][0] += r * w, sum[size_t(bin)][1] += g * w, sum[size_t(bin)][2] += b * w;
+        }
+    std::array<int, Bins> order;
+    for (int i = 0; i < Bins; ++i)
+        order[size_t(i)] = i;
+    std::sort(order.begin(), order.end(), [&](int a, int b) { return weight[size_t(a)] > weight[size_t(b)]; });
+    std::array<SDL_Color, 3> out = presets[seed % presets.size()];
+    int got = 0;
+    for (int i = 0; i < Bins && got < 3; ++i) {
+        const size_t b = size_t(order[size_t(i)]);
+        if (weight[b] <= 0)
+            break;
+        float r = float(sum[b][0] / weight[b]), g = float(sum[b][1] / weight[b]), bl = float(sum[b][2] / weight[b]);
+        const float mx = std::max({r, g, bl, .01f});
+        r /= mx, g /= mx, bl /= mx; // full brightness
+        out[size_t(got++)] = {u8(r * 255), u8(g * 255), u8(bl * 255), 255};
+    }
+    // One or two colours: add a neighbouring hue (a third of the way round
+    // the wheel) so the lights still come in a combination.
+    for (int i = got; i < 3 && got > 0; ++i) {
+        const SDL_Color c = out[0];
+        out[size_t(i)] = mix(i == 1 ? SDL_Color{c.b, c.r, c.g, 255} : SDL_Color{c.g, c.b, c.r, 255}, c, .45f);
+    }
+    return out;
+}
+void concertHall(double time, double beat, bool crowd) {
     flushBatch();
     SDL_SetRenderDrawColor(renderer, 18, 12, 28, 255);
     SDL_RenderClear(renderer);
@@ -1452,7 +1677,7 @@ void concertHall(double time, double beat) {
     }
     glow(640, 760, 1500, 520, {255, 150, 90, Uint8(60 + 40 * kick)});
     // The crowd: two rows of silhouettes bobbing on the beat.
-    for (int row = 0; row < 2; ++row)
+    for (int row = 0; row < (crowd ? 2 : 0); ++row)
         for (int i = 0; i < 26; ++i) {
             const float x = 20 + i * 50.f + (row ? 25 : 0) + hash01(uint32_t(i * 7 + row)) * 14;
             const float bob = kick * (6 + 6 * hash01(uint32_t(i * 13 + row))) * (i % 3 == row ? 1.f : .4f);
@@ -1474,6 +1699,12 @@ void grade(double time) {
     // Softer than when this sat behind the scene: over the HUD a heavy vignette
     // eats the controller hints along the bottom edge.
     blit(vignetteTex, 0, 0, W, H, {255, 255, 255, 110});
+    // Scanlines and grain are the optional old TV filter now; the clean
+    // picture is the Vinyl Edition look.
+    if (!grainOn) {
+        flushBatch();
+        return;
+    }
     blit(scanTex, 0, 0, W, H);
     // Tile the grain at 1:1. Stretching one tile over the screen turns the noise
     // into visible blocks, which looks like a compression artefact rather than
@@ -1482,8 +1713,6 @@ void grade(double time) {
     // The grain is ~15 tiled fullscreen blits every frame. It is free on desktop
     // and has never been measured on console, so it is the one effect that can
     // be turned off on its own when frames are tight - split-screen above all.
-    if (!grainOn)
-        return;
     const auto step = uint32_t(time * 24);
     const float ox = hash01(step * 2 + 1) * 256, oy = hash01(step * 2 + 7) * 256;
     for (float ty = -oy; ty < H; ty += 256)
@@ -1493,32 +1722,26 @@ void grade(double time) {
 }
 void setGrain(bool on) { grainOn = on; }
 void tape(float cx, float cy, float w, float h, float angleDeg, float shade) {
-    blitRotated(tapeTex, cx + 3, cy + 5, w, h, angleDeg, {0, 0, 0, 110});
-    const Uint8 v = u8(255 * shade);
-    blitRotated(tapeTex, cx, cy, w, h, angleDeg, {v, v, v, 255});
+    // A strip of dark glass at the given tilt, lit along its top edge.
+    const float a = angleDeg * Tau / 360;
+    auto at = [&](float dx, float dy) { return rotate({cx + dx, cy + dy}, {cx, cy}, a); };
+    const float hw = w / 2, hh = h / 2;
+    const Uint8 k = u8(255 * (.55f + .45f * shade));
+    softShadow(cx, cy + 10, w + 50, h + 50, .5f);
+    quad(at(-hw - 1, -hh - 1), at(hw + 1, -hh - 1), at(hw + 1, hh + 1), at(-hw - 1, hh + 1), {239, 230, 210, Uint8(40 * k / 255)});
+    quad(at(-hw, -hh), at(hw, -hh), at(hw, hh), at(-hw, hh), {Uint8(22 * k / 255), Uint8(20 * k / 255), Uint8(30 * k / 255), 235});
 }
-void plate(float x, float y, float w, float h) {
-    // A dark cassette-shell panel, the same plastic as the main menu's tape:
-    // warm brown-black, lit along the top edge, with a faint cream inlay line.
-    rect(x + 8, y + 16, w, h, {0, 0, 0, 120});
-    rect(x, y, w, h, {43, 39, 35, 255});
-    rect(x, y, w, 2, {66, 60, 53, 255});
-    rect(x, y + h - 2, w, 2, {22, 20, 18, 255});
-    const SDL_Color inlay{239, 230, 210, 28};
-    rect(x + 10, y + 10, w - 20, 1, inlay);
-    rect(x + 10, y + h - 11, w - 20, 1, inlay);
-    rect(x + 10, y + 10, 1, h - 20, inlay);
-    rect(x + w - 11, y + 10, 1, h - 20, inlay);
-}
+void plate(float x, float y, float w, float h) { panel(x, y, w, h, 12); }
 void card(float x, float y, float w, float h, SDL_Color paper) {
-    rect(x + 6, y + 14, w, h, {0, 0, 0, 120});
-    rect(x + 2, y + 5, w, h, {0, 0, 0, 70});
-    rect(x, y, w, h, paper);
-    rect(x, y + h - 2, w, 2, mix(paper, {0, 0, 0, 255}, .12f));
+    (void)paper; // the old paper cards are glass panels now
+    panel(x, y, w, h, 12);
 }
 void highlight(float x, float y, float w, float h, SDL_Color c) {
-    // A highlighter swipe: slightly skewed, with ragged ends.
-    quad({x + 8, y + 2}, {x + w - 2, y}, {x + w - 8, y + h}, {x + 2, y + h - 2}, c);
+    // The selected row: a gold wash fading to the right and a bar on its left.
+    const SDL_Color a0 = alpha(c, .32f), a1 = alpha(c, .08f), a2 = alpha(c, 0);
+    quad({x, y}, {x + w * .7f, y}, {x + w * .7f, y + h}, {x, y + h}, a0, a1, a1, a0);
+    quad({x + w * .7f, y}, {x + w, y}, {x + w, y + h}, {x + w * .7f, y + h}, a1, a2, a2, a1);
+    rect(x, y, 4, h, c);
 }
 void burnedCd(float cx, float cy, float r, double time) {
     disc(cx + 10, cy + 14, r * 1.04f, r * 1.04f, {0, 0, 0, 160}, {0, 0, 0, 0}, 64);
@@ -1578,7 +1801,7 @@ Image decodeArtwork(const fs::path &folder) {
     }
     return {};
 }
-Image decodeImage(const std::string &bytes) {
+Image decodeImage(const std::string &bytes, int maxSide) {
     if (bytes.empty() || bytes.size() > (16u << 20))
         return {};
     int w = 0, h = 0, channels = 0;
@@ -1588,7 +1811,7 @@ Image decodeImage(const std::string &bytes) {
         return {};
     // Covers are drawn at a few hundred pixels at most; a 3000 px scan would
     // only cost upload time and texture memory. Box-filter it down.
-    const int factor = std::max(1, (std::max(w, h) + 511) / 512);
+    const int factor = std::max(1, (std::max(w, h) + maxSide - 1) / maxSide);
     Image image;
     image.w = w / factor, image.h = h / factor;
     image.rgba.resize(size_t(image.w) * size_t(image.h) * 4);
@@ -1619,6 +1842,227 @@ SDL_Texture *uploadArtwork(const Image &image) {
     }
     return t;
 }
+SDL_Texture *assetImage(const std::string &relative) {
+    auto found = assetImages.find(relative);
+    if (found != assetImages.end())
+        return found->second;
+    const auto bytes = readAsset(relative);
+    SDL_Texture *t = uploadArtwork(decodeImage(std::string(bytes.begin(), bytes.end()), 2048));
+    if (!t)
+        SDL_Log("Switch Hero: missing picture %s", relative.c_str());
+    assetImages[relative] = t;
+    return t;
+}
+void dropPicture(const std::string &relative) {
+    auto found = assetImages.find(relative);
+    if (found == assetImages.end())
+        return;
+    if (found->second)
+        SDL_DestroyTexture(found->second);
+    assetImages.erase(found);
+}
+void texture(SDL_Texture *t, float x, float y, float w, float h, SDL_Color mod) { blit(t, x, y, w, h, mod); }
+std::vector<Uint8> assetBytes(const std::string &relative) { return readAsset(relative); }
+void picture(const std::string &relative, float x, float y, float w, float h, SDL_Color mod) {
+    const bool backdrop = relative.rfind("menu/backdrop", 0) == 0;
+    if (backdrop)
+        ++motionHold; // backdrops stay put while a page slides in over them
+    struct Release {
+        bool on;
+        ~Release() {
+            if (on)
+                --motionHold;
+        }
+    } release{backdrop};
+    SDL_Texture *t = assetImage(relative);
+    if (!t)
+        return;
+    if (w < 0 || h < 0) {
+        int tw = 0, th = 0;
+        SDL_QueryTexture(t, nullptr, nullptr, &tw, &th);
+        w = float(tw), h = float(th);
+    }
+    blit(t, x, y, w, h, mod);
+}
+namespace deck {
+float liftY = 0, liftX = 0; // the whole turntable moved by this much (the menu's entrance and layout)
+// The turntable was drawn flat (540 x 420 units) and tilted isometrically with
+// a CSS 3D transform; this is that transform, so flat layers (the record, the arm)
+// land exactly on the pre-tilted body. Matches tools/menu art.
+SDL_FPoint project(float x, float y, float z = 0) {
+    // Isometric: rotateX(56deg) rotateZ(-32deg) scale(.9), no perspective;
+    // z is height above the turntable's top, in the same units.
+    float px = (x - 270) * .9f, py = (y - 210) * .9f;
+    const float a = -32 * Tau / 360, b = 56 * Tau / 360;
+    const float rx = px * std::cos(a) - py * std::sin(a), ry = px * std::sin(a) + py * std::cos(a);
+    return {900 + liftX + rx, 322 + liftY + ry * std::cos(b) - z * .9f * std::sin(b)};
+}
+// Smooth in-out between keyframes, as CSS ease-in-out does it.
+float ease(float t) { return t * t * (3 - 2 * t); }
+struct ArmKey {
+    float at, angle, scale, lift; // lift 1 = raised (shadow further away)
+};
+// The stylus meets the lead-in groove at about 4.5 degrees and reaches the
+// run-out near the label at about 23; between, it tracks slowly inward.
+constexpr ArmKey armKeys[] = {{0, -8, 1.03f, 1},      {.07f, -8, 1.03f, 1},   {.17f, 4, 1.03f, 1},   {.21f, 4.5f, 1, 0},
+                              {.40f, 10, 1, 0},       {.41f, 9.7f, 1, 0},     {.60f, 16, 1, 0},      {.61f, 15.7f, 1, 0},
+                              {.80f, 22.5f, 1, 0},    {.84f, 22.5f, 1.03f, 1}, {.96f, -8, 1.03f, 1}, {1, -8, 1.03f, 1}};
+ArmKey armAt(double time) {
+    const float t = float(std::fmod(time, 18.0) / 18.0);
+    for (size_t i = 0; i + 1 < std::size(armKeys); ++i)
+        if (t <= armKeys[i + 1].at) {
+            const ArmKey &a = armKeys[i], &b = armKeys[i + 1];
+            const float f = ease((t - a.at) / std::max(1e-4f, b.at - a.at));
+            return {t, a.angle + (b.angle - a.angle) * f, a.scale + (b.scale - a.scale) * f, a.lift + (b.lift - a.lift) * f};
+        }
+    return armKeys[0];
+}
+// A flat picture covering the rectangle (x0, y0)-(x1, y1) of the drawing,
+// turned by `angle` degrees and scaled around (px, py), then shifted by
+// (dx, dy), drawn through the tilt as a grid so it bends with the perspective.
+void flatLayer(SDL_Texture *t, float x0, float y0, float x1, float y1, float px, float py, float angle, float scale,
+               float dx, float dy, SDL_Color c) {
+    if (!t)
+        return;
+    constexpr int nx = 4, ny = 10;
+    const float a = angle * Tau / 360, ca = std::cos(a) * scale, sa = std::sin(a) * scale;
+    std::vector<SDL_Vertex> v;
+    std::vector<int> idx;
+    for (int j = 0; j <= ny; ++j)
+        for (int i = 0; i <= nx; ++i) {
+            const float u = float(i) / nx, w = float(j) / ny;
+            const float x = x0 + (x1 - x0) * u - px, y = y0 + (y1 - y0) * w - py;
+            v.push_back({project(px + x * ca - y * sa + dx, py + x * sa + y * ca + dy), c, {u, w}});
+            if (i < nx && j < ny) {
+                const int k = j * (nx + 1) + i;
+                idx.insert(idx.end(), {k, k + 1, k + nx + 1, k + 1, k + nx + 2, k + nx + 1});
+            }
+        }
+    mesh(t, v, idx);
+}
+// The tonearm, built in 3D over the turntable rather than painted flat: a
+// chrome pillar, a counterweight, an S-curved tube held level above the
+// record, a headshell and a cartridge whose stylus reaches down to the vinyl.
+// Its shadow falls on the record below and slides away as the arm lifts.
+void tonearm(const ArmKey &k) {
+    const float px = 468, py = 86;                   // pivot
+    const float pillar = 40, level = 34;             // heights of the bearing and the tube
+    const float lift = 16 * k.lift;                  // how far the head end rises when lifted
+    const float a = k.angle * Tau / 360, ca = std::cos(a), sa = std::sin(a);
+    auto turn = [&](float x, float y) { return SDL_FPoint{px + (x - px) * ca - (y - py) * sa, py + (x - px) * sa + (y - py) * ca}; };
+    // The tube's path in the flat drawing: down from the pivot, then curving to the head.
+    std::vector<SDL_FPoint> path;
+    for (int i = 0; i <= 6; ++i) // straight run
+        path.push_back(turn(px - 8 * i / 6.0f, py + 120 * i / 6.0f));
+    for (int i = 1; i <= 10; ++i) { // quadratic bend to the headshell
+        const float t = i / 10.0f, u = 1 - t;
+        const float x = u * u * (px - 8) + 2 * u * t * (px - 14) + t * t * (px - 60);
+        const float y = u * u * (py + 120) + 2 * u * t * (py + 170) + t * t * (py + 214);
+        path.push_back(turn(x, y));
+    }
+    const size_t n = path.size();
+    auto heightAt = [&](size_t i) { return level + lift * float(i) / float(n - 1); };
+    // Shadow on the record, offset away from the light, softer when lifted.
+    const float sx = 10 + 14 * k.lift, sy = 16 + 20 * k.lift;
+    for (size_t i = 0; i < n; i += 2) {
+        const SDL_FPoint s0 = project(path[i].x + sx, path[i].y + sy);
+        softShadow(s0.x, s0.y, 28 + 10 * k.lift, 20 + 8 * k.lift, .45f - .15f * k.lift);
+    }
+    const SDL_FPoint hs = project(path[n - 1].x + sx, path[n - 1].y + sy);
+    softShadow(hs.x, hs.y, 60, 36, .45f - .15f * k.lift);
+    // Counterweight behind the pivot, along the arm's line.
+    const SDL_FPoint back0 = turn(px + 2, py - 22), back1 = turn(px + 5, py - 54);
+    {
+        const SDL_FPoint c0 = project(back0.x, back0.y, level), c1 = project(back1.x, back1.y, level);
+        thickLine(c0.x, c0.y + 2, c1.x, c1.y + 2, 24, {24, 26, 31, 255});
+        thickLine(c0.x, c0.y, c1.x, c1.y, 22, {58, 62, 70, 255});
+        thickLine(c0.x, c0.y - 4, c1.x, c1.y - 4, 8, {150, 156, 166, 255});
+        disc(c1.x, c1.y, 11, 11, {120, 126, 136, 255}, {40, 42, 48, 255}, 24);
+        const SDL_FPoint t0 = project(px, py, level);
+        thickLine(t0.x, t0.y, c0.x, c0.y, 7, {120, 126, 136, 255});
+    }
+    // The pillar: a chrome cylinder standing on the bearing plate.
+    {
+        const SDL_FPoint b0 = project(px, py, 0), b1 = project(px, py, pillar);
+        const float r = 15;
+        quad({b0.x - r, b0.y}, {b0.x + r, b0.y}, {b1.x + r, b1.y}, {b1.x - r, b1.y}, {70, 74, 82, 255}, {200, 206, 214, 255},
+             {200, 206, 214, 255}, {70, 74, 82, 255});
+        disc(b0.x, b0.y, r, r * .56f, {70, 74, 82, 255}, {120, 126, 136, 255}, 28);
+        quad({b0.x - r, b0.y}, {b0.x + r, b0.y}, {b1.x + r, b1.y}, {b1.x - r, b1.y}, {60, 64, 72, 255}, {214, 220, 228, 255},
+             {214, 220, 228, 255}, {60, 64, 72, 255});
+        disc(b1.x, b1.y, r, r * .56f, {236, 240, 246, 255}, {150, 156, 166, 255}, 28);
+    }
+    // The tube: a dark edge, the chrome body and a running highlight on top.
+    std::vector<SDL_FPoint> tube;
+    for (size_t i = 0; i < n; ++i)
+        tube.push_back(project(path[i].x, path[i].y, heightAt(i)));
+    auto stroke = [&](float w, float dy, SDL_Color c) {
+        for (size_t i = 0; i + 1 < n; ++i)
+            thickLine(tube[i].x, tube[i].y + dy, tube[i + 1].x, tube[i + 1].y + dy, w, c);
+        for (size_t i = 1; i + 1 < n; ++i)
+            disc(tube[i].x, tube[i].y + dy, w / 2, w / 2, c, c, 12);
+    };
+    stroke(10, 1.5f, {30, 32, 38, 255});
+    stroke(8, 0, {150, 156, 168, 255});
+    stroke(3, -2, {246, 248, 252, 255});
+    // The headshell: a small chrome plate at the end of the tube, turned to the
+    // groove, with its front edge showing thickness; the cartridge hangs under it.
+    const SDL_FPoint head = path[n - 1];
+    const float hz = heightAt(n - 1);
+    const float ha = a + 42 * Tau / 360, hc = std::cos(ha), hsn = std::sin(ha);
+    auto shell = [&](float u, float v, float z) {
+        return project(head.x + u * hc - v * hsn, head.y + u * hsn + v * hc, z);
+    };
+    const float u0 = -20, u1 = 26, v0 = -12, v1 = 12;
+    // Cartridge and stylus first, so the shell sits over them.
+    const float stylusTip = 3 + lift; // touches the record when lowered
+    {
+        const SDL_FPoint c0 = shell(0, 0, hz - 4), c1 = shell(0, 0, std::max(stylusTip + 8, hz - 16));
+        thickLine(c0.x, c0.y, c1.x, c1.y, 15, {22, 21, 26, 255});
+        thickLine(c0.x - 4, c0.y, c1.x - 4, c1.y, 3, {70, 68, 80, 255});
+        const SDL_FPoint tip = shell(0, 0, stylusTip);
+        thickLine(c1.x, c1.y, tip.x, tip.y, 3, {255, 138, 42, 255});
+        if (k.lift < .5f)
+            glow(tip.x, tip.y, 18, 10, {255, 160, 80, 90});
+    }
+    const SDL_FPoint t00 = shell(u0, v0, hz), t10 = shell(u1, v0, hz), t11 = shell(u1, v1, hz), t01 = shell(u0, v1, hz);
+    const SDL_FPoint d10 = shell(u1, v0, hz - 5), d11 = shell(u1, v1, hz - 5), d01 = shell(u0, v1, hz - 5);
+    quad(t01, t11, d11, d01, {70, 74, 82, 255});  // front edge
+    quad(t10, t11, d11, d10, {96, 100, 110, 255}); // side edge
+    quad(t00, t10, t11, t01, {226, 230, 236, 255}, {170, 176, 186, 255}, {120, 126, 136, 255}, {190, 196, 204, 255});
+    // The finger lift sticking out to the side.
+    const SDL_FPoint f0 = shell(6, v1, hz), f1 = shell(10, v1 + 14, hz + 4);
+    thickLine(f0.x, f0.y, f1.x, f1.y, 3, {200, 206, 214, 255});
+}
+} // namespace deck
+void turntable(double time, float dy, float dx, float recordDy, double spinAngle) {
+    deck::liftY = dy, deck::liftX = dx;
+    picture("menu/turntable-body.png", 565 + dx, 160 + dy);
+    // The record: rings of a fan whose texture turns at 33 1/3 rpm (or as told).
+    if (SDL_Texture *rec = assetImage("menu/record.png")) {
+        const float spin = spinAngle >= 0 ? float(std::fmod(spinAngle, double(Tau))) : float(std::fmod(time, 1.8) / 1.8) * Tau;
+        constexpr int seg = 72;
+        constexpr float radii[] = {0, .18f, .4f, .7f, 1};
+        std::vector<SDL_Vertex> v;
+        std::vector<int> idx;
+        for (float r : radii)
+            for (int i = 0; i < seg; ++i) {
+                const float a = float(i) * Tau / seg;
+                SDL_FPoint at = deck::project(232 + std::cos(a) * 180 * r, 212 + std::sin(a) * 180 * r);
+                at.y += recordDy;
+                v.push_back({at, {255, 255, 255, 255}, {.5f + .5f * r * std::cos(a - spin), .5f + .5f * r * std::sin(a - spin)}});
+            }
+        for (int ring = 0; ring + 1 < int(std::size(radii)); ++ring)
+            for (int i = 0; i < seg; ++i) {
+                const int a0 = ring * seg + i, a1 = ring * seg + (i + 1) % seg, b0 = a0 + seg, b1 = a1 + seg;
+                idx.insert(idx.end(), {a0, b0, a1, a1, b0, b1});
+            }
+        mesh(rec, v, idx);
+    }
+    picture("menu/turntable-sheen.png", 774 + dx, 240 + dy + recordDy);
+    deck::tonearm(deck::armAt(time));
+    deck::liftY = 0, deck::liftX = 0;
+}
 SDL_Texture *loadArtwork(const fs::path &folder) { return uploadArtwork(decodeArtwork(folder)); }
 // Album art as a printed square, the way a cover sits in a CD case.
 void photo(SDL_Texture *art, float cx, float cy, float size, float angleDeg, float shade) {
@@ -1637,6 +2081,78 @@ void photo(SDL_Texture *art, float cx, float cy, float size, float angleDeg, flo
     // border and was painted over white).
     const Uint8 v = u8(255 * shade);
     blitRotated(art, cx, cy, size, size, angleDeg, {v, v, v, 255});
+}
+std::vector<SDL_FPoint> roundOutline(float x, float y, float w, float h, float r) {
+    r = std::clamp(r, 0.0f, std::min(w, h) / 2);
+    std::vector<SDL_FPoint> pts;
+    const float cx[4] = {x + w - r, x + w - r, x + r, x + r}, cy[4] = {y + r, y + h - r, y + h - r, y + r};
+    for (int c = 0; c < 4; ++c)
+        for (int i = 0; i <= 6; ++i) {
+            const float a = -Tau / 4 + (c + float(i) / 6) * Tau / 4;
+            pts.push_back({cx[c] + std::cos(a) * r, cy[c] + std::sin(a) * r});
+        }
+    return pts;
+}
+// Vinyl Edition: panels, chips and buttons are near square; corners round
+// by this much at most, however round a caller asks for.
+constexpr float cornerCap = 3;
+void roundRect(float x, float y, float w, float h, float r, SDL_Color fill, SDL_Color edge) {
+    if (w <= 0 || h <= 0)
+        return;
+    r = std::min(r, cornerCap);
+    if (edge.a) // a ring, so a translucent fill does not show the border through it
+        ring(roundOutline(x - 1, y - 1, w + 2, h + 2, r + 1), roundOutline(x, y, w, h, r), edge, edge);
+    flat(roundOutline(x, y, w, h, r), fill);
+}
+void panel(float x, float y, float w, float h, float r) {
+    // A soft shadow, then the border as a ring and the glass inside it.
+    r = std::min(r, cornerCap);
+    blit(shadowTex, x - 30, y - 10, w + 60, h + 60, {255, 255, 255, 150});
+    ring(roundOutline(x - 1, y - 1, w + 2, h + 2, r + 1), roundOutline(x, y, w, h, r), ink::panelEdge, ink::panelEdge);
+    flat(roundOutline(x, y, w, h, r), ink::panelFill);
+}
+void arc(float cx, float cy, float r0, float r1, float a0, float a1, SDL_Color c) {
+    if (a1 <= a0)
+        return;
+    const int n = std::max(2, int((a1 - a0) / Tau * 64));
+    std::vector<SDL_FPoint> outer, inner;
+    for (int i = 0; i <= n; ++i) {
+        const float a = a0 + (a1 - a0) * float(i) / n;
+        outer.push_back({cx + std::cos(a) * r1, cy + std::sin(a) * r1});
+        inner.push_back({cx + std::cos(a) * r0, cy + std::sin(a) * r0});
+    }
+    std::vector<SDL_Vertex> v;
+    std::vector<int> idx;
+    for (size_t i = 0; i < outer.size(); ++i) {
+        v.push_back({outer[i], c, {0, 0}});
+        v.push_back({inner[i], c, {0, 0}});
+        if (i + 1 < outer.size()) {
+            const int b = int(i * 2);
+            idx.insert(idx.end(), {b, b + 1, b + 2, b + 2, b + 1, b + 3});
+        }
+    }
+    geometry(nullptr, v, idx);
+}
+void progressBar(float x, float y, float w, float h, float fill, SDL_Color c, SDL_Color c2) {
+    roundRect(x, y, w, h, h / 2, {255, 255, 255, 30});
+    fill = std::clamp(fill, 0.0f, 1.0f);
+    if (fill <= 0)
+        return;
+    const float fw = std::max(h, w * fill);
+    glow(x + fw / 2, y + h / 2, fw + 24, h * 5, alpha(c, .35f));
+    if (c2.a) {
+        // A left-to-right gradient: a dark start fading up to the full colour.
+        const auto pts = roundOutline(x, y, fw, h, h / 2);
+        std::vector<SDL_Vertex> v;
+        std::vector<int> idx;
+        v.push_back({{x + fw / 2, y + h / 2}, mix(c2, c, .5f), {0, 0}});
+        for (size_t i = 0; i < pts.size(); ++i) {
+            v.push_back({pts[i], mix(c2, c, (pts[i].x - x) / fw), {0, 0}});
+            idx.insert(idx.end(), {0, int(i + 1), int((i + 1) % pts.size() + 1)});
+        }
+        geometry(nullptr, v, idx);
+    } else
+        roundRect(x, y, fw, h, h / 2, c);
 }
 void star(float cx, float cy, float r, float angleDeg, SDL_Color fill, SDL_Color edge) {
     auto pts = [&](float s) {
@@ -1658,25 +2174,30 @@ void star(float cx, float cy, float r, float angleDeg, SDL_Color fill, SDL_Color
     fan(pts(1), {cx, cy}, fill, fill);
 }
 void sticker(float cx, float cy, float r, float angleDeg, SDL_Color fill, const std::string &label) {
-    disc(cx + 4, cy + 6, r * 1.02f, r * 1.02f, {0, 0, 0, 140}, {0, 0, 0, 0});
-    disc(cx, cy, r, r, {246, 246, 240, 255}, {214, 214, 206, 255});
-    disc(cx, cy, r * .86f, r * .86f, shade(fill, 1, 40), shade(fill, .75f));
+    // A round badge: the colour in a thin bright ring, the label upright.
+    (void)angleDeg;
+    glow(cx, cy, r * 3, r * 3, alpha(fill, .35f));
+    disc(cx, cy, r, r, mix(fill, {255, 255, 255, 255}, .5f), mix(fill, {255, 255, 255, 255}, .5f), 40);
+    disc(cx, cy, r * .9f, r * .9f, mix(fill, {255, 255, 255, 255}, .1f), shade(fill, .7f), 40);
     Style s;
-    s.face = Face::Stencil, s.size = r * .95f, s.align = Align::Center, s.angle = angleDeg;
+    s.face = Face::Stencil, s.size = r * .78f, s.align = Align::Center;
     s.top = s.bottom = {255, 255, 255, 255};
-    s.outline = {0, 0, 0, 200}, s.outlineWidth = 2;
-    float a = angleDeg * Tau / 360, lift = r * .52f;
-    text(cx + std::sin(a) * lift, cy - std::cos(a) * lift, label, s);
+    s.maxWidth = r * 1.8f;
+    text(cx, cy - s.size * .6f, label, s);
 }
 void button(float x, float y, const std::string &glyph, const std::string &label) {
     disc(x + 13, y + 13, 13, 13, {239, 230, 210, 255}, {226, 216, 194, 255}, 24);
     Style g;
     g.face = Face::Body, g.size = glyph.size() > 1 ? 11 : 15, g.align = Align::Center;
     g.top = g.bottom = {27, 24, 21, 255};
-    text(x + 13, y + (glyph.size() > 1 ? 7 : 4), glyph, g);
+    // Centred on the disc by the glyph's ink, measured off screenshots of
+    // Barlow Condensed: capitals sit .33 of the size below the text's top and
+    // stand .73 of it tall; '+' and '-' are maths signs centred lower still.
+    const bool sign = glyph == "+" || glyph == "-";
+    text(x + 13, y + 13 - g.size * (sign ? .73f : .7f), glyph, g);
     Style l;
-    l.face = Face::Body, l.size = 17, l.top = l.bottom = ink::dim;
-    text(x + 34, y + 3, label, l);
+    l.face = Face::Body, l.size = 17, l.top = l.bottom = {207, 198, 180, 255}, l.tracking = 1.2f;
+    text(x + 34, y + 1, label, l);
 }
 void fretButton(float x, float y, size_t lane, const std::string &label) {
     const SDL_Color c = lanes[std::min(lane, lanes.size() - 1)];
@@ -1687,7 +2208,7 @@ void fretButton(float x, float y, size_t lane, const std::string &label) {
     if (!label.empty()) {
         Style l;
         l.face = Face::Body, l.size = 17, l.top = l.bottom = ink::dim;
-        text(x + 34, y + 3, label, l);
+        text(x + 34, y + 1, label, l); // capitals centred on the button
     }
 }
 void ledMeter(float x, float y, float w, float h, int segments, float fill, bool active, double time) {
@@ -1785,7 +2306,7 @@ void fire(const Fire &f, float strike, double time, bool power) {
         const float flicker = .88f + .12f * std::sin(float(time) * 37 + float(f.seed));
         glow(f.x, strike, 170, 90, alpha(laneGlow, .55f * flicker));
         glow(f.x, strike, 64, 30, {255, 255, 255, 150});
-        const float h = 116 * flicker;
+        const float h = 70 * flicker;
         blit(flames[frame], f.x - 55, strike - h * .9f, 110, h, {255, 255, 255, 235});
         blit(flames[(frame + 3) % FlameFrames], f.x - 38, strike - h * .8f, 76, h * .78f, {255, 255, 255, 170});
         // Sparks streaming up off the held note.
@@ -1795,7 +2316,7 @@ void fire(const Fire &f, float strike, double time, bool power) {
             const uint32_t id = uint32_t(std::floor(cycle)) * 17 + uint32_t(i);
             const float lean = (hash01(f.seed * 3 + id) - .5f) * 40;
             const float sx = f.x + (hash01(f.seed * 5 + id) - .5f) * 50 + lean * life;
-            const float sy = strike - 10 - life * 150;
+            const float sy = strike - 10 - life * 95;
             blitRotated(sparkTex, sx, sy, 24, 6, -90 + lean * .6f, alpha(spark, 1 - life));
         }
         return;
@@ -1811,10 +2332,10 @@ void fire(const Fire &f, float strike, double time, bool power) {
     blit(ringTex, f.x - rw / 2, strike - rw * .175f, rw, rw * .35f, alpha(laneGlow, fade * .9f));
     glow(f.x, strike, 140 + 100 * rise, 70 + 40 * rise, alpha(laneGlow, fade * .9f));
     glow(f.x, strike, 80 * fade, 40 * fade, {255, 255, 255, u8(255 * fade)});
-    const float h = (70 + 110 * rise) * boost, w = 150 - 30 * rise;
+    const float h = (40 + 62 * rise) * boost, w = 132 - 24 * rise; // kept low: a burst, not a bonfire
     blit(flames[frame], f.x - w / 2, strike - h * .92f, w, h, {255, 255, 255, u8(255 * fade)});
-    const float h2 = (50 + 140 * rise) * boost;
-    blit(flames[(frame + 4) % FlameFrames], f.x - 45, strike - h2 * .95f - 8 * rise, 90, h2,
+    const float h2 = (30 + 78 * rise) * boost;
+    blit(flames[(frame + 4) % FlameFrames], f.x - 40, strike - h2 * .95f - 5 * rise, 80, h2,
          {255, 255, 255, u8(190 * fade)});
     if (f.tier == 3) {
         const float fs = 170 * (1 - t * .5f);
@@ -1824,7 +2345,7 @@ void fire(const Fire &f, float strike, double time, bool power) {
     const float age = float(f.age);
     for (int i = 0; i < 12; ++i) {
         const float angle = -Tau / 4 + (hash01(f.seed + uint32_t(i) * 13) - .5f) * 2.4f;
-        const float speed = 200 + 320 * hash01(f.seed * 7 + uint32_t(i));
+        const float speed = 140 + 220 * hash01(f.seed * 7 + uint32_t(i));
         const float vx = std::cos(angle) * speed, vy = std::sin(angle) * speed + 900 * age;
         const float sx = f.x + std::cos(angle) * speed * age;
         const float sy = strike + std::sin(angle) * speed * age + 450 * age * age;
@@ -1834,7 +2355,7 @@ void fire(const Fire &f, float strike, double time, bool power) {
     // A few slow embers drifting up after the burst.
     for (int i = 0; i < 4; ++i) {
         const float ex = f.x + (hash01(f.seed * 11 + uint32_t(i)) - .5f) * 70 + std::sin(age * 9 + float(i)) * 8;
-        const float ey = strike - 20 - age * 170 * (.6f + hash01(f.seed * 13 + uint32_t(i)));
+        const float ey = strike - 16 - age * 110 * (.6f + hash01(f.seed * 13 + uint32_t(i)));
         glow(ex, ey, 8, 8, alpha(spark, fade));
     }
 }

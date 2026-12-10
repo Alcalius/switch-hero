@@ -19,15 +19,20 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 ROOT = Path(__file__).resolve().parent.parent / "assets" / "fonts"
 FONTS = [
-    ("ArchivoBlack-Regular.ttf", "stencil.font", 72),
-    ("PermanentMarker-Regular.ttf", "marker.font", 56),
-    ("DMMono-Medium.ttf", "body.font", 40),
+    # Vinyl Edition type: Big Shoulders Display for headings and numbers,
+    # Barlow Condensed for everything else, its bold italic as the accent voice.
+    ("BigShouldersDisplay-Black.ttf", "stencil.font", 80, 1.04),
+    ("BarlowCondensed-BoldItalic.ttf", "marker.font", 56, 1.06),
+    ("BarlowCondensed-SemiBold.ttf", "body.font", 48, 1.14),
 ]
 FIRST, LAST = 32, 255  # printable ASCII and Latin-1, for Portuguese accents
 ATLAS_W = 1024
 
 
-def build(ttf, out, size):
+def build(ttf, out, size, boost=1.0):
+    # `boost` draws the face larger than the size the game asks for: these
+    # condensed faces are narrower and smaller on the line than the fonts the
+    # layouts were tuned with. It is stored as a smaller nominal pixel size.
     font = ImageFont.truetype(str(ROOT / ttf), size)
     ascent, descent = font.getmetrics()
     pad = max(4, size // 7)  # room for the glow blur
@@ -55,7 +60,7 @@ def build(ttf, out, size):
     glow = glow.point(lambda v: min(255, v * 255 // peak))
     with open(ROOT / out, "wb") as f:
         f.write(b"FNT1")
-        f.write(struct.pack("<7H", ATLAS_W, height, size, ascent + descent, ascent, pad, len(glyphs)))
+        f.write(struct.pack("<7H", ATLAS_W, height, round(size / boost), ascent + descent, ascent, pad, len(glyphs)))
         for _, gx, gy, w, h, left, top, advance in glyphs:
             f.write(struct.pack("<6hH", gx, gy, w, h, left, top, round(advance * 16)))
         f.write(atlas.tobytes())

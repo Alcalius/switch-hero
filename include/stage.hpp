@@ -33,6 +33,7 @@ struct Cues {
     double rivalStrikeAt = -1e9; // song time the rival's attack landed on the player
     int outcome = 0;             // after a duel: 1 the player won (celebrates), -1 the rival won
     bool bandDuel = false;       // the whole band faces the rival, not the guitarist alone
+    bool crowd = true;           // off in split-screen, where the boards need the bottom of the screen
 };
 // Draws the whole backdrop, replacing look::wall(). Call before the highway.
 void draw(const Cues &cues);
