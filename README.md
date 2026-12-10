@@ -61,16 +61,16 @@ Clone Hero's proprietary source.
 | ![Main menu](docs/play-menu.jpg) | ![Song list](docs/song-list.jpg) |
 | **Song filters** | **Make your guitarist** |
 | ![Song filters](docs/filters.jpg) | ![Guitarist creator](docs/creator.jpg) |
-| **Save tapes** | **The road** |
-| ![Save tapes](docs/save-tapes.jpg) | ![Career](docs/career.jpg) |
+| **Players join in** | **The road** |
+| ![Multiplayer lobby](docs/lobby.jpg) | ![Career](docs/career.jpg) |
 | **A note from the promoter** | **Band book** |
 | ![Promoter note](docs/promoter-note.jpg) | ![Band book](docs/band-book.jpg) |
-| **Shop: clothes in any colour** | **Shop: guitars** |
-| ![Shop](docs/shop.jpg) | ![Shop guitars](docs/shop-guitars.jpg) |
+| **Shop: clothes in any colour** | **Multiplayer modes** |
+| ![Shop](docs/shop.jpg) | ![Multiplayer menu](docs/multiplayer-menu.jpg) |
 | **On stage** | **Split screen** |
 | ![Gameplay](docs/gameplay.jpg) | ![Multiplayer](docs/multiplayer.jpg) |
-| **New setlists for a career** | **Options** |
-| ![New setlists](docs/new-setlists.jpg) | ![Options](docs/options.jpg) |
+| **Rivals and bosses** | **Options** |
+| ![Rivals and bosses](docs/bosses.jpg) | ![Options](docs/options.jpg) |
 
 ## Stage, career, band career and battles
 
