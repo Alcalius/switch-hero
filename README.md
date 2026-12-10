@@ -26,7 +26,7 @@ Clone Hero's proprietary source.
 
 ![Title screen](docs/title.jpg)
 
-## What's new in the Mixtape Edition
+## What came in the Mixtape Edition (0.4.1)
 
 - **A new look for every menu**: cream J-card paper, highlighter yellow and
   handwritten marker on a warm dark ground, with new fonts (Archivo Black and
@@ -56,21 +56,21 @@ Clone Hero's proprietary source.
 - **Modern rock and star power meters**, a concert hall behind split screen,
   and lyrics that sit clear of the highway.
 
-| Play | Song list |
+| Main menu | Song list |
 |---|---|
-| ![Play menu](docs/play-menu.jpg) | ![Song list](docs/song-list.jpg) |
-| **On stage** | **Make your guitarist** |
-| ![Gameplay](docs/gameplay.jpg) | ![Guitarist creator](docs/creator.jpg) |
+| ![Main menu](docs/play-menu.jpg) | ![Song list](docs/song-list.jpg) |
+| **Song filters** | **Make your guitarist** |
+| ![Song filters](docs/filters.jpg) | ![Guitarist creator](docs/creator.jpg) |
 | **Save tapes** | **The road** |
 | ![Save tapes](docs/save-tapes.jpg) | ![Career](docs/career.jpg) |
 | **A note from the promoter** | **Band book** |
 | ![Promoter note](docs/promoter-note.jpg) | ![Band book](docs/band-book.jpg) |
-| **Shop: accessories** | **Shop: guitars** |
+| **Shop: clothes in any colour** | **Shop: guitars** |
 | ![Shop](docs/shop.jpg) | ![Shop guitars](docs/shop-guitars.jpg) |
-| **Shop: highways, previewed live** | **Options** |
-| ![Shop highways](docs/shop-highways.jpg) | ![Options](docs/options.jpg) |
-| **Split screen** | **Results** |
-| ![Multiplayer](docs/multiplayer.jpg) | ![Results](docs/results.jpg) |
+| **On stage** | **Split screen** |
+| ![Gameplay](docs/gameplay.jpg) | ![Multiplayer](docs/multiplayer.jpg) |
+| **New setlists for a career** | **Options** |
+| ![New setlists](docs/new-setlists.jpg) | ![Options](docs/options.jpg) |
 
 ## Stage, career, band career and battles
 
